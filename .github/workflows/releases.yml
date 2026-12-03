@@ -1,0 +1,61 @@
+name: Sprawdź wydanie i zostaw pięć najnowszych
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: remotepc-release-retention
+  cancel-in-progress: false
+
+jobs:
+  verify-and-prune:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Sprawdź pliki najnowszego wydania
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${tag#v}
+          gh release download "$tag" --pattern remotepc-release.json --pattern remotepc-install.sh \
+            --pattern "RemotePC-$version.apk" --pattern "RemotePC-Linux-$version.zip"
+          jq -e --arg tag "$tag" --arg ver "$version" '
+            .tag == $tag and .version_name == $ver and
+            (.version_code | type == "number" and . > 0) and
+            .apk_path == ("RemotePC-"+$ver+".apk") and .linux_path == ("RemotePC-Linux-"+$ver+".zip") and
+            (.sha256 | test("^[0-9a-f]{64}$")) and (.linux_sha256 | test("^[0-9a-f]{64}$"))
+          ' remotepc-release.json >/dev/null
+          for kind in apk linux; do
+            file=$(jq -r ".${kind}_path" remotepc-release.json)
+            if [[ "$kind" == apk ]]; then
+              hash=$(jq -r .sha256 remotepc-release.json)
+              size=$(jq -r .size_bytes remotepc-release.json)
+            else
+              hash=$(jq -r .linux_sha256 remotepc-release.json)
+              size=$(jq -r .linux_size_bytes remotepc-release.json)
+            fi
+            [[ $(stat -c %s "$file") == "$size" ]]
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --check
+          done
+          bash -n remotepc-install.sh
+          unzip -p "RemotePC-Linux-$version.zip" RemotePC-Linux/remotepc-install.sh | cmp remotepc-install.sh -
+      - name: Usuń wydania poza pięcioma najnowszymi
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          all=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[][] | select(.draft == false and .prerelease == false) | .tag_name')
+          mapfile -t stable < <(printf '%s\n' "$all" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -Vr)
+          [[ ${stable[0]:-} == "$latest" ]]
+          for tag in "${stable[@]:5}"; do
+            gh release delete "$tag" --yes --cleanup-tag
+          done
