@@ -1,5 +1,6 @@
 """RemotePC for Linux servers, usable without a desktop session."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import os
@@ -102,46 +103,72 @@ class Server:
         start = page * PAGE_SIZE
         return {key:rows[start:start+PAGE_SIZE], 'page':page, 'more':start+PAGE_SIZE<len(rows), 'total':len(rows)}
 
+    def _service_inventory(self, scope):
+        entries = [(unit, allowed) for unit, group, allowed in self.services if group == scope]
+        prefix = self.systemctl(scope)
+        states = {}
+        incomplete = False
+
+        def read(*args, accept_partial=False):
+            nonlocal incomplete
+            try:
+                result = self.run(prefix + list(args), timeout=1.5)
+            except (OSError, subprocess.TimeoutExpired):
+                incomplete = True
+                return ''
+            if result.returncode:
+                incomplete = True
+                if not accept_partial:
+                    return ''
+            return result.stdout
+
+        for line in read('list-units', '--all', '--type=service', '--no-legend',
+                         '--plain', '--full').splitlines():
+            fields = line.split(maxsplit=4)
+            if len(fields) >= 4 and UNIT.fullmatch(fields[0]):
+                unit, load, status, substatus = fields[:4]
+                states[unit] = (load, status, substatus, False, False)
+
+        missing = {unit for unit, _ in entries if unit not in states}
+        if missing:
+            raw = read('show', '--property=Id,Names,ActiveState,SubState,LoadState',
+                       '--', *sorted(missing), accept_partial=True)
+            for block in raw.strip().split('\n\n'):
+                props = dict(line.split('=', 1) for line in block.splitlines() if '=' in line)
+                for name in set(props.get('Names', '').split()) | {props.get('Id')}:
+                    if name in missing:
+                        states[name] = (props.get('LoadState', ''), props.get('ActiveState', 'unknown'),
+                                        props.get('SubState', ''), False, False)
+
+        for line in read('list-unit-files', '--type=service', '--no-legend', '--full').splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and UNIT.fullmatch(fields[0]) and not fields[0].endswith('@.service'):
+                states.setdefault(fields[0], ('', 'unknown', '', False, False))
+
+        for unit, allowed in entries:
+            load, status, substatus, _, _ = states.get(unit, ('', 'unknown', '', False, False))
+            states[unit] = (load, status, substatus, True, allowed and load == 'loaded')
+
+        rows = [{'unit': unit, 'scope': scope, 'status': status, 'substatus': substatus,
+                 'load': load, 'logs': logs, 'control': control}
+                for unit, (load, status, substatus, logs, control) in states.items()]
+        return rows, incomplete
+
     def list_services(self):
         result, warnings = [], []
-        for scope in ('system','user'):
-            entries=[(unit,allowed) for unit,group,allowed in self.services if group==scope]
-            args = self.systemctl(scope) + ['list-units','--all','--type=service','--no-legend','--plain','--full']
-            states = {}
-            try:
-                listing = self.run(args, timeout=1.5)
-                if listing.returncode:
+        scopes = ('system', 'user')
+        # Each scope can wait for up to three reads. Run both concurrently
+        # rather than adding up to nine seconds to the mobile request.
+        with ThreadPoolExecutor(max_workers=len(scopes)) as pool:
+            jobs = {scope: pool.submit(self._service_inventory, scope) for scope in scopes}
+            for scope in scopes:
+                rows, incomplete = jobs[scope].result()
+                result.extend(rows)
+                if incomplete:
                     warnings.append(scope)
-                else:
-                    for line in listing.stdout.splitlines():
-                        fields = line.split(maxsplit=4)
-                        if len(fields) >= 4 and UNIT.fullmatch(fields[0]):
-                            unit, load, status, substatus = fields[:4]
-                            states[unit] = (load, status, substatus, False, False)
-            except subprocess.TimeoutExpired:
-                warnings.append(scope)
-
-            missing = [unit for unit,_ in entries if unit not in states]
-            if missing:
-                args = self.systemctl(scope) + ['show','--property=Id,Names,ActiveState,SubState,LoadState','--',*missing]
-                try:
-                    raw = self.run(args, timeout=1.5).stdout.strip()
-                except subprocess.TimeoutExpired:
-                    raw = ''
-                for block in raw.split('\n\n'):
-                    props = dict(line.split('=',1) for line in block.splitlines() if '=' in line)
-                    for name in set(props.get('Names','').split()) | {props.get('Id')}:
-                        if name in missing:
-                            states[name] = (props.get('LoadState'),props.get('ActiveState','unknown'),
-                                            props.get('SubState',''),False,False)
-            for unit,allowed in entries:
-                load,status,substatus,_,_ = states.get(unit, ('','unknown','',False,False))
-                states[unit] = (load,status,substatus,True,allowed and load=='loaded')
-            for unit, (load, status, substatus, logs, control) in states.items():
-                result.append({'unit':unit,'scope':scope,'status':status,'substatus':substatus,
-                               'load':load,'logs':logs,'control':control})
-        order = {'failed':0, 'active':1}
-        result.sort(key=lambda row: (not row['logs'], order.get(row['status'],2), row['unit'].casefold(), row['scope']))
+        order = {'failed': 0, 'active': 1}
+        result.sort(key=lambda row: (not row['logs'], order.get(row['status'], 2),
+                                     row['unit'].casefold(), row['scope']))
         return result, warnings
 
     def list_folders(self, req):
