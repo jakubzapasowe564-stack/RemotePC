@@ -27,7 +27,21 @@ use commands::Desktop;
 
 slint::slint! {
     #[edition = "1.19"]
-    import { Button, ScrollView } from "std-widgets.slint";
+    import { AboutSlint, Button, ScrollView } from "std-widgets.slint";
+
+    export component AboutWindow inherits Window {
+        title: "O RemotePC";
+        preferred-width: 370px;
+        callback dismiss();
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            Text { text: "RemotePC dla Linuksa"; font-size: 22px; font-weight: 650; }
+            AboutSlint {}
+            Button { text: "Zamknij"; clicked => { root.dismiss(); } }
+        }
+    }
 
     export component ControlWindow inherits Window {
         title: "RemotePC";
@@ -83,6 +97,7 @@ slint::slint! {
                 Button { text: "Skonfiguruj Wake-on-LAN"; clicked => { root.action("wake"); } }
                 Button { text: "Odczytaj modele pamięci RAM"; clicked => { root.action("ram"); } }
                 Button { text: "Odłącz zapamiętany telefon"; clicked => { root.action("revoke"); } }
+                Button { text: "O programie"; clicked => { root.action("about"); } }
             }
         }
     }
@@ -229,7 +244,20 @@ fn run() -> Result<()> {
 
     let actions = host.clone();
     let message_window = window.as_weak();
-    window.on_action(move |action| handle_action(action, &actions, &message_window));
+    let about = AboutWindow::new()?;
+    let close_about = about.as_weak();
+    about.on_dismiss(move || {
+        if let Some(window) = close_about.upgrade() {
+            let _ = window.hide();
+        }
+    });
+    window.on_action(move |action| {
+        if action == "about" {
+            let _ = about.show();
+        } else {
+            handle_action(action, &actions, &message_window);
+        }
+    });
     let refresh_window = window.as_weak();
     let refresh_host = host.clone();
     let refresh = Timer::default();
