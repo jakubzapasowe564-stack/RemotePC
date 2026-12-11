@@ -23,7 +23,11 @@ pub fn permitted(address: Ipv4Addr) -> bool {
 /// Returns the ASCII nonce in an RPC2 discovery datagram.
 pub fn discovery_nonce(packet: &[u8]) -> Option<&str> {
     let nonce = packet.strip_prefix(b"RPC2 ")?;
-    if nonce.len() != 32 || !nonce.iter().all(|&byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
+    if nonce.len() != 32
+        || !nonce
+            .iter()
+            .all(|&byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
         return None;
     }
     std::str::from_utf8(nonce).ok()
@@ -85,7 +89,10 @@ fn validate_frame_size(size: usize) -> io::Result<()> {
 
 fn copy_exact(reader: &mut impl Read, writer: &mut impl Write, size: u64) -> io::Result<()> {
     if io::copy(&mut reader.take(size), writer)? != size {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Transfer przerwany."));
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "Transfer przerwany.",
+        ));
     }
     Ok(())
 }
@@ -109,13 +116,28 @@ mod tests {
     }
 
     #[test]
+    fn handles_a_frame_split_across_reads() {
+        let mut wire = b"\0\0"
+            .as_slice()
+            .chain(b"\0\x02{".as_slice())
+            .chain(b"}".as_slice());
+        assert_eq!(read_frame(&mut wire).unwrap(), b"{}");
+    }
+
+    #[test]
     fn rejects_invalid_and_truncated_frames() {
         for size in [0, MAX_HEADER as u32 + 1] {
             let bytes = size.to_be_bytes();
-            assert_eq!(read_frame(&mut bytes.as_slice()).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(
+                read_frame(&mut bytes.as_slice()).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
         }
         let mut truncated = b"\0\0\0\x02{".as_slice();
-        assert_eq!(read_frame(&mut truncated).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(
+            read_frame(&mut truncated).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
 
     #[test]
@@ -134,10 +156,19 @@ mod tests {
     fn rejects_oversized_or_truncated_bodies() {
         let mut output = Vec::new();
         let bytes = (MAX_BLOCK + 1).to_be_bytes();
-        assert_eq!(copy_chunked(&mut bytes.as_slice(), &mut output).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            copy_chunked(&mut bytes.as_slice(), &mut output).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
         let mut truncated = b"\0\0\0\x03ab".as_slice();
-        assert_eq!(copy_chunked(&mut truncated, &mut output).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
-        assert_eq!(copy_file(&mut truncated, &mut output, MAX_FILE + 1).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            copy_chunked(&mut truncated, &mut output).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            copy_file(&mut truncated, &mut output, MAX_FILE + 1).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]
@@ -151,12 +182,26 @@ mod tests {
 
     #[test]
     fn matches_ipv4_network_boundaries() {
-        for address in ["10.0.0.1", "172.16.0.0", "172.31.255.255", "192.168.1.1",
-                        "169.254.0.1", "127.0.0.1", "100.64.0.0", "100.127.255.255"] {
+        for address in [
+            "10.0.0.1",
+            "172.16.0.0",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.0.1",
+            "127.0.0.1",
+            "100.64.0.0",
+            "100.127.255.255",
+        ] {
             assert!(permitted(address.parse().unwrap()), "{address}");
         }
-        for address in ["8.8.8.8", "172.15.255.255", "172.32.0.0", "100.63.255.255",
-                        "100.128.0.0", "255.255.255.255"] {
+        for address in [
+            "8.8.8.8",
+            "172.15.255.255",
+            "172.32.0.0",
+            "100.63.255.255",
+            "100.128.0.0",
+            "255.255.255.255",
+        ] {
             assert!(!permitted(address.parse().unwrap()), "{address}");
         }
     }
