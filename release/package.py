@@ -43,12 +43,15 @@ def build_agents():
     return files
 
 
-def package(apk, destination):
+def release_version():
     gradle = (PROJECT / "app/build.gradle").read_text()
     version = re.search(r"versionName '(\d+\.\d+\.\d+)'", gradle)[1]
     code = int(re.search(r"versionCode (\d+)", gradle)[1])
-    if not apk.is_file() or apk.name != f"RemotePC-{version}.apk":
-        raise SystemExit(f"Podaj podpisany plik RemotePC-{version}.apk.")
+    return version, code
+
+
+def package_linux(destination):
+    version, _ = release_version()
     destination.mkdir(parents=True, exist_ok=True)
     linux = destination / f"RemotePC-Linux-{version}.zip"
     installer = PROJECT / "release/remotepc-install.sh"
@@ -58,6 +61,14 @@ def package(apk, destination):
         for name, source in files.items():
             archive.write(source, "RemotePC-Linux/" + name)
     (destination / installer.name).write_bytes(installer.read_bytes())
+    return linux
+
+
+def package(apk, destination):
+    version, code = release_version()
+    if not apk.is_file() or apk.name != f"RemotePC-{version}.apk":
+        raise SystemExit(f"Podaj podpisany plik RemotePC-{version}.apk.")
+    linux = package_linux(destination)
     summary = {
         "tag": "v" + version, "version_name": version, "version_code": code,
         "apk_path": apk.name, "size_bytes": apk.stat().st_size, "sha256": sha256(apk),
@@ -69,5 +80,8 @@ def package(apk, destination):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        raise SystemExit("Użycie: python3 release/package.py PODPISANY_APK KATALOG_WYNIKOWY")
-    package(Path(sys.argv[1]), Path(sys.argv[2]))
+        raise SystemExit("Użycie: python3 release/package.py PODPISANY_APK|--linux-only KATALOG_WYNIKOWY")
+    if sys.argv[1] == "--linux-only":
+        package_linux(Path(sys.argv[2]))
+    else:
+        package(Path(sys.argv[1]), Path(sys.argv[2]))

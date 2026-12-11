@@ -149,7 +149,7 @@ function devicePicker(){
     action("github-access","Aktualizacje GitHub","secondary")+
     action("permissions","Uprawnienia Androida","secondary")+
     (remotePC.paired?action("unpair","Usuń wybrane urządzenie","secondary"):"")+
-    '<small>RemotePC · 1.8.2</small>');
+    '<small>RemotePC · 2.0.0</small>');
 }
 
 function bytes(value){
