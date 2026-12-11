@@ -2,7 +2,7 @@ name: Sprawdź migrację RemotePC
 on:
   push:
     branches:
-      - migration/rust-kotlin
+      - main
   pull_request:
     paths:
       - 'app/**'
