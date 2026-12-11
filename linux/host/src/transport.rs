@@ -56,6 +56,7 @@ struct Phone {
 struct Credentials {
     phone: Phone,
     code: Option<Code>,
+    last_seen: Option<Instant>,
 }
 
 struct Code {
@@ -63,10 +64,64 @@ struct Code {
     expires: Instant,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Pc,
+    Server,
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Pc => "pc",
+            Self::Server => "server",
+        }
+    }
+
+    fn features(self) -> u8 {
+        match self {
+            Self::Pc => 7,
+            Self::Server => 8,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Folder {
+    Receive,
+    Offer,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct Folders {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receive: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offer: Option<PathBuf>,
+}
+
+impl Folders {
+    fn select(&mut self, kind: Folder) -> &mut Option<PathBuf> {
+        match kind {
+            Folder::Receive => &mut self.receive,
+            Folder::Offer => &mut self.offer,
+        }
+    }
+}
+
+pub struct PairingDetails {
+    pub phone: Option<String>,
+    pub connected: bool,
+    pub code: Option<(String, Duration)>,
+}
+
 pub struct Host<C> {
     credentials: Mutex<Credentials>,
     state: PathBuf,
     shared: PathBuf,
+    role: Role,
+    folders: Mutex<Folders>,
+    wake: Mutex<Value>,
     name: String,
     pin: String,
     tls: SslAcceptor,
@@ -74,7 +129,7 @@ pub struct Host<C> {
 }
 
 impl<C: Commands> Host<C> {
-    pub fn new(state: PathBuf, shared: PathBuf, commands: C) -> Result<Self> {
+    pub fn new(state: PathBuf, shared: PathBuf, role: Role, commands: C) -> Result<Self> {
         linux::private_dir(&state)?;
         fs::create_dir_all(&shared)?;
         let phone = match fs::read(state.join("phone.json")) {
@@ -88,7 +143,7 @@ impl<C: Commands> Host<C> {
         let key = state.join("host.key");
         if !crt.is_file() || !key.is_file() {
             if !phone.hash.is_empty() {
-                bail!("Brak certyfikatu zapamiętanego serwera.");
+                bail!("Brak certyfikatu zapamiętanego urządzenia.");
             }
             create_identity(&crt, &key)?;
         }
@@ -99,10 +154,28 @@ impl<C: Commands> Host<C> {
         tls.set_certificate(&cert)?;
         tls.set_private_key_file(&key, SslFiletype::PEM)?;
         tls.check_private_key()?;
+        let folders = if role == Role::Pc {
+            match fs::read(state.join("folders.json")) {
+                Ok(bytes) => {
+                    serde_json::from_slice(&bytes).context("Nieprawidłowy plik folders.json.")?
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Folders::default(),
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            Folders::default()
+        };
         Ok(Self {
-            credentials: Mutex::new(Credentials { phone, code: None }),
+            credentials: Mutex::new(Credentials {
+                phone,
+                code: None,
+                last_seen: None,
+            }),
             state,
             shared,
+            role,
+            folders: Mutex::new(folders),
+            wake: Mutex::new(json!({})),
             name: linux::hostname(),
             pin,
             tls: tls.build(),
@@ -130,7 +203,60 @@ impl<C: Commands> Host<C> {
         linux::atomic_write(&self.state.join("phone.json"), b"{}")?;
         credentials.phone = Phone::default();
         credentials.code = None;
+        credentials.last_seen = None;
         Ok(())
+    }
+
+    pub fn pairing_details(&self) -> PairingDetails {
+        let credentials = self.credentials.lock().unwrap();
+        let code = credentials.code.as_ref().and_then(|code| {
+            code.expires
+                .checked_duration_since(Instant::now())
+                .map(|remaining| (code.value.clone(), remaining))
+        });
+        PairingDetails {
+            phone: (!credentials.phone.hash.is_empty()).then(|| credentials.phone.name.clone()),
+            connected: credentials
+                .last_seen
+                .is_some_and(|seen| seen.elapsed() < Duration::from_secs(15)),
+            code,
+        }
+    }
+
+    pub fn folder(&self, kind: Folder) -> PathBuf {
+        let folders = self.folders.lock().unwrap();
+        let selected = match kind {
+            Folder::Receive => folders.receive.as_ref(),
+            Folder::Offer => folders.offer.as_ref(),
+        };
+        selected.unwrap_or(&self.shared).clone()
+    }
+
+    pub fn set_folder(&self, kind: Folder, path: &Path) -> Result<()> {
+        let path = path.canonicalize()?;
+        if !path.is_dir() || path.starts_with(&self.state) {
+            bail!("Wybierz zwykły folder plików.");
+        }
+        let mut folders = self.folders.lock().unwrap();
+        let old = folders.select(kind).replace(path);
+        let result = serde_json::to_vec(&*folders)
+            .map_err(anyhow::Error::from)
+            .and_then(|bytes| linux::atomic_write(&self.state.join("folders.json"), &bytes));
+        if result.is_err() {
+            *folders.select(kind) = old;
+        }
+        result
+    }
+
+    pub fn set_wake(&self, target: Option<(&str, &str)>) {
+        *self.wake.lock().unwrap() = target.map_or_else(
+            || json!({}),
+            |(mac, address)| json!({"mac": mac, "broadcast": address}),
+        );
+    }
+
+    pub fn commands(&self) -> &C {
+        &self.commands
     }
 
     fn discovery(&self, packet: &[u8]) -> Option<String> {
@@ -166,6 +292,7 @@ impl<C: Commands> Host<C> {
         let hash = hex(&sha256(token.as_bytes()));
         let mut credentials = self.credentials.lock().unwrap();
         if constant_eq(&credentials.phone.hash, &hash) {
+            credentials.last_seen = Some(Instant::now());
             return Ok(());
         }
         if op != "pair" {
@@ -193,19 +320,24 @@ impl<C: Commands> Host<C> {
             .context("Nie można zapisać parowania.")?;
         credentials.phone = phone;
         credentials.code = None;
+        credentials.last_seen = Some(Instant::now());
         Ok(())
     }
 
     fn request(&self, req: Value, conn: &mut (impl Read + Write)) -> Result<()> {
         let op = req["op"].as_str().context("Nieprawidłowe żądanie.")?;
-        if op == "pair" && req.get("role").is_some_and(|role| role != "server") {
+        if op == "pair" && req.get("role").is_some_and(|role| role != self.role.name()) {
             bail!("Odpowiedziało urządzenie innego typu. Sprawdź adres i port.");
         }
         self.authorize(op, &req)?;
         let response = match op {
-            "pair" | "status" => json!({
-                "name": self.name, "features": 8, "limit": MAX_FILE, "wake": {}, "role": "server",
-            }),
+            "pair" | "status" => {
+                let wake = self.wake.lock().unwrap();
+                json!({
+                    "name": self.name, "features": self.role.features(), "limit": MAX_FILE,
+                    "wake": *wake, "role": self.role.name(),
+                })
+            }
             "files" => self.files()?,
             "get" => return self.get(&req, conn),
             "put" | "putStream" => self.put(op, &req, conn)?,
@@ -215,7 +347,8 @@ impl<C: Commands> Host<C> {
     }
 
     fn files(&self) -> Result<Value> {
-        let mut names: Vec<_> = fs::read_dir(&self.shared)?
+        let folder = self.folder(Folder::Offer);
+        let mut names: Vec<_> = fs::read_dir(&folder)?
             .filter_map(std::result::Result::ok)
             .filter_map(|entry| {
                 let name = entry.file_name().into_string().ok()?;
@@ -227,7 +360,7 @@ impl<C: Commands> Host<C> {
         names.sort_by_cached_key(|name| name.to_lowercase());
         names.truncate(250);
         Ok(
-            json!({"names": names, "folder": self.shared.file_name().and_then(|n| n.to_str()).unwrap_or("")}),
+            json!({"names": names, "folder": folder.file_name().and_then(|n| n.to_str()).unwrap_or("")}),
         )
     }
 
@@ -236,7 +369,7 @@ impl<C: Commands> Host<C> {
         let mut file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(self.shared.join(name))
+            .open(self.folder(Folder::Offer).join(name))
             .context("Plik jest niedostępny.")?;
         let metadata = file.metadata()?;
         if !metadata.is_file() || metadata.len() > MAX_FILE {
@@ -253,9 +386,10 @@ impl<C: Commands> Host<C> {
 
     fn put(&self, op: &str, req: &Value, conn: &mut impl Read) -> Result<Value> {
         let name = requested_name(req)?;
+        let folder = self.folder(Folder::Receive);
         let mut temporary = tempfile::Builder::new()
             .prefix(".odbior-")
-            .tempfile_in(&self.shared)?;
+            .tempfile_in(&folder)?;
         if op == "putStream" {
             copy_chunked(conn, &mut temporary)?;
         } else {
@@ -263,7 +397,7 @@ impl<C: Commands> Host<C> {
             copy_file(conn, &mut temporary, size)?;
         }
         temporary.as_file().sync_all()?;
-        let target = publish_file(&self.shared, temporary, name)?;
+        let target = publish_file(&folder, temporary, name)?;
         Ok(json!({"name": target}))
     }
 

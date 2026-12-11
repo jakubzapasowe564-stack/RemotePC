@@ -15,8 +15,8 @@ import tempfile
 import time
 import unittest
 
-PROJECT = Path(__file__).resolve().parents[3]
 NATIVE = Path(sys.argv.pop(1)).resolve()
+LEGACY = Path(sys.argv.pop(1)).resolve()
 NONCE = "0123456789abcdef0123456789abcdef"
 TOKEN = "91" * 32
 OTHER_TOKEN = "82" * 32
@@ -134,7 +134,7 @@ esac
         return reply(stream)
 
     def test_existing_pairing_survives_and_transfers_work(self):
-        legacy = [sys.executable, PROJECT / "desktop/server_agent.py"]
+        legacy = [sys.executable, LEGACY / "desktop/server_agent.py"]
         with self.run_agent(legacy):
             code = "".join(self.local(legacy, "pair").split(": ")[1].split())
             pin, proof = self.discover()

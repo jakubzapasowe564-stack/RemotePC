@@ -3,15 +3,23 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import zipfile
 
 PROJECT = Path(__file__).resolve().parents[1]
-DESKTOP_FILES = (
-    "backend.py", "desktop_actions.py", "tasks.py", "hardware.py", "input_portal.py",
-    "remotepc.py", "install.sh", "icon.svg", "server_agent.py", "install-server.sh",
-    "server.example.json",
-)
+LINUX_FILES = {
+    "install.sh": "desktop/install.sh",
+    "install-server.sh": "desktop/install-server.sh",
+    "icon.svg": "desktop/icon.svg",
+    "server.example.json": "desktop/server.example.json",
+    "README.md": "README.md",
+    "remotepc-install.sh": "release/remotepc-install.sh",
+}
+AGENTS = {
+    "remotepc-desktop": "linux/desktop",
+    "remotepc-server": "linux/host",
+}
 
 
 def sha256(path):
@@ -20,6 +28,19 @@ def sha256(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+def build_agents():
+    files = {}
+    for binary, crate in AGENTS.items():
+        root = PROJECT / crate
+        target = root / "target"
+        subprocess.run(
+            ["cargo", "build", "--release", "--locked", "--manifest-path", str(root / "Cargo.toml"),
+             "--target-dir", str(target), "--bin", binary],
+            check=True,
+        )
+        files[binary] = target / "release" / binary
+    return files
 
 
 def package(apk, destination):
@@ -31,11 +52,11 @@ def package(apk, destination):
     destination.mkdir(parents=True, exist_ok=True)
     linux = destination / f"RemotePC-Linux-{version}.zip"
     installer = PROJECT / "release/remotepc-install.sh"
+    files = {name: PROJECT / path for name, path in LINUX_FILES.items()}
+    files.update(build_agents())
     with zipfile.ZipFile(linux, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name in DESKTOP_FILES:
-            archive.write(PROJECT / "desktop" / name, "RemotePC-Linux/" + name)
-        archive.write(PROJECT / "README.md", "RemotePC-Linux/README.md")
-        archive.write(installer, "RemotePC-Linux/remotepc-install.sh")
+        for name, source in files.items():
+            archive.write(source, "RemotePC-Linux/" + name)
     (destination / installer.name).write_bytes(installer.read_bytes())
     summary = {
         "tag": "v" + version, "version_name": version, "version_code": code,

@@ -1,8 +1,3 @@
-mod hardware;
-mod linux;
-mod server;
-mod transport;
-
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
@@ -18,8 +13,11 @@ use std::{
 };
 
 use anyhow::{bail, Context, Result};
-use server::{Config, Server};
-use transport::{Commands, Host};
+use remotepc_host::{
+    linux,
+    server::{Config, Server},
+    transport::{Commands, Host, Role},
+};
 
 const HELP: &str = "Użycie: remotepc-server [run|pair|revoke] [--config ŚCIEŻKA]";
 
@@ -96,7 +94,7 @@ fn run() -> Result<()> {
     let shared = config.shared_dir(&state)?;
     let bind = SocketAddrV4::new(config.listen, config.port);
     let server = Server::new(shared.clone(), state.clone(), config);
-    let host = Arc::new(Host::new(state, shared, server)?);
+    let host = Arc::new(Host::new(state, shared, Role::Server, server)?);
     let (stopped, shutdown) = mpsc::channel();
     ctrlc::set_handler(move || {
         let _ = stopped.send(());

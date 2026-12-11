@@ -2,35 +2,51 @@
 set -euo pipefail
 
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-if (( EUID == 0 )); then printf '%s\n' 'Uruchom instalator z konta użytkownika serwera.'; exit 1; fi
-for bin in python3 openssl systemctl journalctl; do
-    command -v "$bin" >/dev/null || { printf 'Brakuje polecenia %s\n' "$bin"; exit 1; }
-done
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
-install -d -m 700 ~/.local/share/remotepc-server ~/.local/bin "$config_dir/systemd/user"
-install -m 600 "$src/backend.py" "$src/hardware.py" "$src/server_agent.py" ~/.local/share/remotepc-server/
-cat > ~/.local/bin/remotepc-server <<'EOF'
-#!/bin/sh
-exec /usr/bin/python3 "$HOME/.local/share/remotepc-server/server_agent.py" "$@"
-EOF
-chmod 700 ~/.local/bin/remotepc-server
-cat > "$config_dir/systemd/user/remotepc-server.service" <<'EOF'
+if (( EUID == 0 )); then
+    printf '%s\n' 'Uruchom instalator z konta użytkownika serwera.' >&2
+    exit 1
+fi
+if ! systemctl --user show-environment >/dev/null; then
+    printf '%s\n' 'Do instalacji potrzebna jest sesja systemd użytkownika.' >&2
+    exit 1
+fi
+
+binary="$src/remotepc-server"
+example="$src/server.example.json"
+if [[ ! -f "$binary" ]]; then
+    crate="$src/../linux/host"
+    cargo build --locked --release --manifest-path "$crate/Cargo.toml" --target-dir "$crate/target"
+    binary="$crate/target/release/remotepc-server"
+fi
+config_dir=${XDG_CONFIG_HOME:-"$HOME/.config"}
+install -d -m 700 "$HOME/.local/bin" "$config_dir/systemd/user"
+
+binary_tmp=$(mktemp "$HOME/.local/bin/.remotepc-server.XXXXXX")
+unit_tmp=$(mktemp "$config_dir/systemd/user/.remotepc-server.XXXXXX")
+trap 'rm -f -- "$binary_tmp" "$unit_tmp"' EXIT
+install -m 700 "$binary" "$binary_tmp"
+cat > "$unit_tmp" <<'UNIT'
 [Unit]
 Description=RemotePC Server
+
 [Service]
 Type=notify
-ExecStart=/usr/bin/python3 %h/.local/share/remotepc-server/server_agent.py run
+ExecStart=%h/.local/bin/remotepc-server run
 Restart=on-failure
 TimeoutStartSec=15
 UMask=0077
 NoNewPrivileges=yes
+
 [Install]
 WantedBy=default.target
-EOF
+UNIT
 if [[ ! -e "$config_dir/remotepc-server.json" ]]; then
-    install -m 600 "$src/server.example.json" "$config_dir/remotepc-server.json"
+    install -m 600 "$example" "$config_dir/remotepc-server.json"
 fi
+
+mv -f -- "$binary_tmp" "$HOME/.local/bin/remotepc-server"
+mv -f -- "$unit_tmp" "$config_dir/systemd/user/remotepc-server.service"
 systemctl --user daemon-reload
 systemctl --user enable remotepc-server.service
 systemctl --user restart remotepc-server.service
-printf 'Wygeneruj kod poleceniem: ~/.local/bin/remotepc-server pair\n'
+printf 'Kod parowania: uruchom %s\n' '~/.local/bin/remotepc-server pair'

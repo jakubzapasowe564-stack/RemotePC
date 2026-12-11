@@ -154,7 +154,7 @@ fn ram_capacity(gib: f64) -> String {
     format!("{gib:.2} GiB")
 }
 
-fn ram_modules(data: &str) -> Vec<(String, String)> {
+pub fn ram_modules(data: &str) -> Vec<(String, String)> {
     data.split("Memory Device")
         .skip(1)
         .filter_map(|record| {
