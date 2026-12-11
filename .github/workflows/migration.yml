@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - main
+      - migration/rust-kotlin
   pull_request:
     paths:
       - 'app/**'
@@ -33,3 +34,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked --manifest-path linux/wire/Cargo.toml
+      - run: cargo build --locked --manifest-path linux/host/Cargo.toml
+      - run: python3 linux/host/tests/compatibility.py linux/host/target/debug/remotepc-server

@@ -1,6 +1,6 @@
 # Budowanie i wydawanie RemotePC
 
-Aplikacja Android korzysta z Kotlina i Javy. Program na PC i agent serwera działają w Pythonie. Moduł w `linux/wire` zawiera implementację formatu wiadomości i transferu w Ruście.
+W wydaniu 1.8.2 aplikacja Android korzysta z Kotlina i Javy, a program na PC i agent serwera działają w Pythonie. Moduł w `linux/wire` zawiera implementację formatu wiadomości i transferu w Ruście.
 
 ## Android
 
@@ -23,3 +23,9 @@ python3 release/package.py RemotePC-X.Y.Z.apk katalog-wynikowy
 ```
 
 Komplet wydania obejmuje podpisany APK, ZIP dla Linuksa, `remotepc-install.sh` oraz `remotepc-release.json`. Po publikacji GitHub Actions sprawdza rozmiary i sumy kontrolne paczek oraz zostawia pięć najnowszych stabilnych wydań.
+
+## Agent serwera w Ruście
+
+Kod bezgłowego agenta jest w `linux/host`. W gałęzi migracji można zainstalować go na koncie istniejącego serwera poleceniem `bash linux/host/install-server.sh`. Do budowania potrzebny jest Rust, `pkg-config` i pakiet nagłówków OpenSSL (`libssl-dev` na Debianie, `openssl-devel` na Fedorze). Usługa używa dotychczasowego pliku konfiguracji i katalogu stanu.
+
+Test zgodności uruchamia kolejno agenta w Pythonie i w Ruście z tym samym certyfikatem oraz zapisanym parowaniem. Po zbudowaniu agenta można go uruchomić przez `python3 linux/host/tests/compatibility.py linux/host/target/debug/remotepc-server`.
