@@ -29,3 +29,7 @@ Komplet wydania obejmuje podpisany APK, ZIP dla Linuksa, `remotepc-install.sh` o
 Kod bezgłowego agenta jest w `linux/host`. W gałęzi migracji można zainstalować go na koncie istniejącego serwera poleceniem `bash linux/host/install-server.sh`. Do budowania potrzebny jest Rust, `pkg-config` i pakiet nagłówków OpenSSL (`libssl-dev` na Debianie, `openssl-devel` na Fedorze). Usługa używa dotychczasowego pliku konfiguracji i katalogu stanu.
 
 Test zgodności uruchamia kolejno agenta w Pythonie i w Ruście z tym samym certyfikatem oraz zapisanym parowaniem. Po zbudowaniu agenta można go uruchomić przez `python3 linux/host/tests/compatibility.py linux/host/target/debug/remotepc-server`.
+
+## Kod aplikacji Android w gałęzi migracji
+
+Kod aplikacji Android jest w Kotlinie. Interfejs WebView nadal korzysta z zasobów HTML, CSS i JavaScript z katalogu `app/src/main/assets`. Test `ControlsTest` sprawdza metody udostępniane temu interfejsowi.
