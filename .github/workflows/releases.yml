@@ -1,5 +1,9 @@
-name: Sprawdź wydanie i zostaw pięć najnowszych
+name: Opisy i pliki wydań
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'release/notes/*.md'
   release:
     types: [published]
   workflow_dispatch:
@@ -12,7 +16,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sync-notes:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zaktualizuj opisy wydań
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
+          shopt -s nullglob
+          for notes in release/notes/v*.md; do
+            tag=${notes##*/}
+            tag=${tag%.md}
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            id=$(jq -r --arg tag "$tag" --rawfile notes "$notes" \
+              '.[][] | select(.tag_name == $tag and .body != $notes) | .id' <<< "$releases")
+            [[ -n "$id" ]] || continue
+            gh api "repos/$GH_REPO/releases/$id" --method PATCH --field "body=@$notes" --jq .html_url
+          done
+
   verify-and-prune:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

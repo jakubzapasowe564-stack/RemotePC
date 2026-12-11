@@ -1,4 +1,4 @@
-name: Sprawdź migrację RemotePC
+name: Testy Androida i Rust
 on:
   push:
     branches:

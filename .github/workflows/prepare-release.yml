@@ -1,4 +1,4 @@
-name: Przygotuj wydanie RemotePC
+name: Pakiet Android i szkic wydania
 on:
   push:
     branches:
@@ -28,7 +28,12 @@ jobs:
           set -euo pipefail
           version=$(sed -nE "s/^[[:space:]]*versionName '([0-9]+\.[0-9]+\.[0-9]+)'[[:space:]]*$/\1/p" app/build.gradle)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          tag="v$version"
+          if [[ ! -s "release/notes/$tag.md" ]]; then
+            echo "::error::Brakuje opisu wydania w release/notes/$tag.md."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,6 +59,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.android.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
       - name: Utwórz szkic w GitHub Releases
         shell: bash
         run: |
@@ -66,4 +72,4 @@ jobs:
           fi
 
           gh release create "$TAG" --repo "$GH_REPO" --draft --target "$GITHUB_SHA" \
-            --title "RemotePC ${TAG#v}" --generate-notes
+            --title "RemotePC ${TAG#v}" --notes-file "release/notes/$TAG.md"
