@@ -8,3 +8,4 @@ __pycache__/
 *.p12
 *.keystore
 *.pass
+/linux/wire/target/
