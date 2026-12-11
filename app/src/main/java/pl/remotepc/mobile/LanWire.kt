@@ -36,7 +36,7 @@ internal class LanWire @Throws(Exception::class) constructor(
     connectTimeout: Int,
     readTimeout: Int
 ) : Closeable {
-    private val socket: SSLSocket
+    @JvmField val socket: SSLSocket
     @JvmField val `in`: DataInputStream
     @JvmField val out: DataOutputStream
 
