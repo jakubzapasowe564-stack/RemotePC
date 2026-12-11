@@ -58,6 +58,7 @@ with tempfile.TemporaryDirectory() as temporary:
                             "SLINT_BACKEND": "winit-software"},
         stderr=subprocess.PIPE,
     )
+    completed = False
     try:
         # The listener starts before the window, so keep the process alive long enough to show it.
         with wait_for_port(desktop) as socket_fd:
@@ -74,6 +75,7 @@ with tempfile.TemporaryDirectory() as temporary:
                     assert status["ok"] and status["role"] == "pc" and status["features"] == 7
                     assert request(stream, "files")["names"] == ["zapisany-folder.txt"]
                     assert len(request(stream, "deviceInfo")["normal"]) == 5
+        completed = True
     finally:
         if desktop.poll() is None:
             desktop.terminate()
@@ -83,5 +85,5 @@ with tempfile.TemporaryDirectory() as temporary:
             desktop.kill()
             desktop.communicate()
             raise
-        if desktop.returncode != 0:
+        if completed and desktop.returncode != 0:
             raise RuntimeError(errors.decode())

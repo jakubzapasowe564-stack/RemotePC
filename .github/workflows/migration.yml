@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libwayland-dev xauth xvfb
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev xauth xvfb
       - run: cargo build --locked --manifest-path linux/desktop/Cargo.toml
       - run: bash -n desktop/install.sh && bash -n desktop/install-server.sh
       - run: xvfb-run -a python3 linux/desktop/tests/startup.py linux/desktop/target/debug/remotepc-desktop

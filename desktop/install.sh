@@ -7,9 +7,15 @@ if (( EUID == 0 )); then
     exit 1
 fi
 
+x11_dependencies=()
+if [[ ${XDG_SESSION_TYPE:-} == x11 ]] &&
+   ! /usr/sbin/ldconfig -p | grep -F 'libxkbcommon-x11.so.0' >/dev/null; then
+    x11_dependencies=(libxkbcommon-x11)
+fi
 if ! command -v wl-copy >/dev/null || ! command -v gtk-launch >/dev/null ||
+   ! command -v fc-match >/dev/null || (( ${#x11_dependencies[@]} > 0 )) ||
    ! command -v kdialog >/dev/null || ! command -v lspci >/dev/null || ! test -x /usr/sbin/dmidecode; then
-    sudo dnf install wl-clipboard gtk3 kdialog pciutils dmidecode fontconfig libxkbcommon
+    sudo dnf install wl-clipboard gtk3 kdialog pciutils dmidecode fontconfig libxkbcommon "${x11_dependencies[@]}"
 fi
 
 binary="$src/remotepc-desktop"
