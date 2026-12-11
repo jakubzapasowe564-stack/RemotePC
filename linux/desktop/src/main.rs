@@ -219,6 +219,7 @@ fn run() -> Result<()> {
     }
 
     let window = ControlWindow::new()?;
+    slint::set_xdg_app_id("pl.remotepc.Host")?;
     window.set_address(
         network::active_network()
             .map_or_else(
