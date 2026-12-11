@@ -1,10 +1,10 @@
-# RemotePC 1.8.1
+# RemotePC 1.8.2
 
 RemotePC łączy telefon z Androidem 8 lub nowszym i komputer z Fedorą KDE w sesji Wayland. Oba urządzenia powinny mieć dostęp do tej samej lokalnej sieci IPv4. Prywatne GitHub Releases dostarcza aktualizacje Androida i Linuksa. Polecenia sterowania i transfery przechodzą bezpośrednio między telefonem a komputerem.
 
 ## Jednorazowe uruchomienie
 
-1. Rozpakuj RemotePC-Linux-1.8.1.zip. Z terminala wykonaj `bash RemotePC-Linux/install.sh` w katalogu zawierającym rozpakowany folder, ze swojego konta w sesji KDE. Instalator dodaje program do menu i autostartu przy logowaniu. Użycie administratora jest potrzebne wyłącznie do instalacji brakujących pakietów lub zmiany zapory.
+1. Rozpakuj RemotePC-Linux-1.8.2.zip. Z terminala wykonaj `bash RemotePC-Linux/install.sh` w katalogu zawierającym rozpakowany folder, ze swojego konta w sesji KDE. Instalator dodaje program do menu i autostartu przy logowaniu. Użycie administratora jest potrzebne wyłącznie do instalacji brakujących pakietów lub zmiany zapory.
 2. W oknie RemotePC wybierz **Włącz mysz i klawiaturę** i zaakceptuj systemowe uprawnienia. Jeżeli KDE zaoferuje zapamiętanie zgody, zaznacz tę opcję. Możliwość przywracania zgody zależy od wersji i konfiguracji portalu KDE.
 3. Jeżeli firewalld filtruje połączenia, wybierz **Udostępnij port w sieci lokalnej**. Program pokazuje podsieć i prosi o zgodę na port 47441 TCP i UDP.
 4. Na telefonie otwórz **Sparuj komputer** i wpisz 16 znaków widocznych na PC. Spacje nie mają znaczenia. Kod jest aktywny przez 10 minut i wygasa przy pierwszym parowaniu. Po zmianie adresu IP telefon ponownie wyszukuje zapamiętany certyfikat. Jeżeli Wi-Fi blokuje rozgłoszenia, rozwiń pole adresu IP i podaj adres z okna PC podczas parowania. Sieci gościnne z izolacją klientów mogą blokować także bezpośrednie połączenia.
@@ -14,7 +14,7 @@ RemotePC łączy telefon z Androidem 8 lub nowszym i komputer z Fedorą KDE w se
 
 Na Androidzie wybierz **Urządzenia → Dodaj urządzenie → Serwer Linux**. Sparowane PC i serwery zostają na liście po ponownym uruchomieniu telefonu. Widok serwera pokazuje zasoby, usługi oraz katalogi systemowe w trybie odczytu. Kafelek schowka korzysta z ostatnio wybranego PC.
 
-1. Na serwerze rozpakuj `RemotePC-Linux-1.8.1.zip` i wykonaj `bash RemotePC-Linux/install-server.sh` jako zwykły użytkownik z działającą sesją systemd użytkownika. Do uruchomienia bez instalatora użyj `python3 RemotePC-Linux/server_agent.py run`.
+1. Na serwerze rozpakuj `RemotePC-Linux-1.8.2.zip` i wykonaj `bash RemotePC-Linux/install-server.sh` jako zwykły użytkownik z działającą sesją systemd użytkownika. Do uruchomienia bez instalatora użyj `python3 RemotePC-Linux/server_agent.py run`.
 2. W drugim terminalu wykonaj `~/.local/bin/remotepc-server pair` lub odpowiednio `python3 RemotePC-Linux/server_agent.py pair` i wpisz kod w aplikacji. Gdy urządzenia są w różnych podsieciach tego samego VPN, dodaj ręcznie adres serwera. Domyślny port serwera to **47442 TCP/UDP**. PC ma osobny port **47441**, więc oba tryby mogą działać na tym samym Linuksie. W przypadku innego portu wpisz `IPv4:port`.
 3. Domyślnie udostępniony jest folder `~/RemotePC-Server`. W `~/.config/remotepc-server.json` możesz zmienić folder, adres nasłuchu i port oraz dodać usługi. Przy używaniu VPN jako adres nasłuchu możesz podać lokalny IPv4 interfejsu VPN. Po zmianie konfiguracji uruchom `systemctl --user restart remotepc-server`.
 
