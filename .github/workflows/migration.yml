@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - main
+      - migration/rust-kotlin
   pull_request:
     paths:
       - 'app/**'
@@ -33,3 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked --manifest-path linux/wire/Cargo.toml
+      - run: cargo build --locked --manifest-path linux/host/Cargo.toml
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.8.2
+          path: legacy-1.8.2
+      - run: python3 linux/host/tests/compatibility.py linux/host/target/debug/remotepc-server legacy-1.8.2
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev xauth xvfb
+      - run: cargo build --locked --manifest-path linux/desktop/Cargo.toml
+      - run: bash -n desktop/install.sh && bash -n desktop/install-server.sh
+      - run: xvfb-run -a python3 linux/desktop/tests/startup.py linux/desktop/target/debug/remotepc-desktop

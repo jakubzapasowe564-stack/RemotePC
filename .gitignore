@@ -9,3 +9,5 @@ __pycache__/
 *.keystore
 *.pass
 /linux/wire/target/
+/linux/host/target/
+/linux/desktop/target/

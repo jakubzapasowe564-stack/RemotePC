@@ -74,6 +74,8 @@ Dla usługi systemowej użyj `"scope": "system"`. Domyślny port SSH to 22. Moż
 - **Android.** Zainstaluj APK z Releases jako aktualizację aplikacji. Jeśli chcesz sprawdzać wersje z telefonu, przejdź do **Urządzenia → Aktualizacje GitHub** i podaj token ograniczony do tego repozytorium z uprawnieniem **Contents: Read-only**. Aplikacja sprawdza podpis i sumę SHA-256 pobranego APK.
 - **Linux.** Użyj `~/.local/bin/remotepc-update desktop` lub `~/.local/bin/remotepc-update server`. Instalator weryfikuje wersję, rozmiar i sumę kontrolną paczki oraz zachowuje konfigurację i parowanie.
 
+Przy przejściu z wydania 1.8.2 lub starszego na wersję z binarkami Rust pobierz raz aktualny `remotepc-install.sh` z Releases, zgodnie z instrukcją instalacji z terminala powyżej. Ten instalator obsługuje nowy format paczki.
+
 ## Zarządzanie dostępem
 
 Każdy komputer lub serwer przyjmuje jedno parowanie z telefonem. Kod służy do pierwszego połączenia, a kolejne połączenia używają zapamiętanego certyfikatu TLS i tokenu. Dostęp odbierzesz przyciskiem **Odłącz zapamiętany telefon** w oknie PC lub poleceniem `~/.local/bin/remotepc-server revoke` na serwerze. W Androidzie możesz usunąć zapamiętane urządzenie z listy.

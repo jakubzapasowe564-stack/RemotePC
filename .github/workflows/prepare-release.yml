@@ -48,9 +48,26 @@ jobs:
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
 
+  linux:
+    needs: android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Biblioteki do kompilacji Linux
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libfontconfig-dev libxkbcommon-dev libwayland-dev
+      - name: Zbuduj paczkę Linux
+        run: python3 release/package.py --linux-only dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RemotePC-${{ needs.android.outputs.tag }}-Linux
+          path: |
+            dist/RemotePC-Linux-*.zip
+            dist/remotepc-install.sh
+          if-no-files-found: error
+
   draft:
     if: github.ref == 'refs/heads/main'
-    needs: android
+    needs: [android, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

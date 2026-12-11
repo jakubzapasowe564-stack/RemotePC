@@ -41,21 +41,28 @@ if manifest.stat().st_size > 16384:
     raise SystemExit("Manifest jest za duży.")
 release = json.loads(manifest.read_text())
 bundle = directory / filename
-limit = 8 * 1024 * 1024
+limit = 64 * 1024 * 1024
 size = bundle.stat().st_size
+digest = hashlib.sha256()
+if 0 < size <= limit:
+    with bundle.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
 if (release.get("tag") != tag or release.get("version_name") != tag[1:] or release.get("linux_path") != filename
         or type(release.get("version_code")) is not int or release["version_code"] <= 0
         or not 0 < size <= limit or release.get("linux_size_bytes") != size
-        or release.get("linux_sha256") != hashlib.sha256(bundle.read_bytes()).hexdigest()):
+        or release.get("linux_sha256") != digest.hexdigest()):
     raise SystemExit("Nie zgadza się rozmiar, suma kontrolna lub wersja pakietu Linux.")
-files = {"backend.py", "desktop_actions.py", "tasks.py", "hardware.py", "input_portal.py",
-         "remotepc.py", "install.sh", "icon.svg", "server_agent.py", "install-server.sh",
-         "server.example.json", "README.md", "remotepc-install.sh"}
-allowed = {"RemotePC-Linux/" + name for name in files}
+base = {"install.sh", "icon.svg", "install-server.sh", "server.example.json", "README.md", "remotepc-install.sh"}
+legacy = base | {"backend.py", "desktop_actions.py", "tasks.py", "hardware.py", "input_portal.py",
+                 "remotepc.py", "server_agent.py"}
+native = base | {"remotepc-desktop", "remotepc-server"}
+allowed = [{"RemotePC-Linux/" + name for name in layout} for layout in (legacy, native)]
 with zipfile.ZipFile(bundle) as archive:
     entries = archive.infolist()
-    if ({item.filename for item in entries} != allowed or len(entries) != len(allowed)
-            or sum(item.file_size for item in entries) > limit
+    names = {item.filename for item in entries}
+    if (names not in allowed or len(entries) != len(names)
+            or sum(item.file_size for item in entries) > 2 * limit
             or any(stat.S_ISLNK(item.external_attr >> 16) for item in entries)):
         raise SystemExit("Pakiet Linux ma nieprawidłową zawartość.")
     archive.extractall(directory)
