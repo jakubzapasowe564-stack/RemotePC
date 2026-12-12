@@ -12,7 +12,7 @@ class ControlsTest {
             .associate { it.name to it.parameterCount }
         assertEquals(
             mapOf(
-                "githubAccess" to 0, "checkUpdate" to 0, "remoteState" to 0, "pair" to 2, "pairDevice" to 3,
+                "checkUpdate" to 0, "remoteState" to 0, "pair" to 2, "pairDevice" to 3,
                 "selectDevice" to 1, "forget" to 0, "remote" to 2, "openSsh" to 3,
                 "sync" to 1, "addClipboardTile" to 0, "setBackgroundClipboard" to 1,
                 "wake" to 0, "cancelFile" to 0, "clearFolder" to 0, "ownClipboard" to 0,

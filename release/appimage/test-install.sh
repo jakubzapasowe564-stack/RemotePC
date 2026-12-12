@@ -15,3 +15,7 @@ test -f "$XDG_DATA_HOME/icons/hicolor/scalable/apps/pl.remotepc.Host.svg"
 "$target" --appimage-extract-and-run --self-test
 "$image" --appimage-extract-and-run --install-only
 cmp "$image" "$target"
+# Explicit replacement supports migration from 2.1.0 without credentials.
+printf old > "$target"
+"$image" --appimage-extract-and-run --replace-installed --install-only
+cmp "$image" "$target"

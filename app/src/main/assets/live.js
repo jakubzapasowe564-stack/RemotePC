@@ -147,10 +147,9 @@ function devicePicker(){
   sheet("Urządzenia","Wybierz zapisany komputer.",
     entries+primary("setup-pc","Dodaj urządzenie","plus")+
     action("check-update","Sprawdź aktualizację","primary")+
-    action("github-access","Dostęp do GitHub","secondary")+
     action("permissions","Uprawnienia Androida","secondary")+
     (remotePC.paired?action("unpair","Usuń wybrane urządzenie","secondary"):"")+
-    '<small>RemotePC · 2.1.0</small>');
+    '<small>RemotePC · 2.1.1</small>');
 }
 
 function bytes(value){
@@ -297,7 +296,6 @@ function handleServerAction(actionName){
 function liveMenu(){devicePicker();}
 function liveDispatch(a){
   if(a==="check-update"){nativeCall("checkUpdate");return true}
-  if(a==="github-access"){nativeCall("githubAccess");return true}
   if(a==="pair"){
     if(pairBusy||code.length!==16)return true;
     if(!window.Phone?.pair){toast("Parowanie jest dostępne w APK.");return true}

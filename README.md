@@ -4,22 +4,22 @@ RemotePC pozwala sterować komputerem z telefonu przez lokalną sieć IPv4 lub p
 
 ## Pobieranie
 
-[**Pobierz najnowszą wersję**](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)
+[**Pobierz najnowszą wersję**](https://github.com/jakubzapasowe564-stack/RemotePC-Releases/releases/latest)
 
 | Urządzenie | Plik |
 | --- | --- |
 | Android | `RemotePC-<wersja>.apk` |
 | Linux x86_64 | `RemotePC-<wersja>-x86_64.AppImage` |
 
-Repozytorium jest prywatne — pobieranie wymaga dostępu do GitHub.
+Pakiety są dostępne publicznie, bez konta i tokenu GitHub. Kod źródłowy pozostaje prywatny.
 
 ## Instalacja
 
 **Linux:** pobierz AppImage, w menedżerze plików nadaj mu uprawnienie do wykonywania i uruchom. Program instaluje się w katalogu użytkownika, dodaje pozycję w menu i autostart KDE. Nie trzeba rozpakowywać archiwum. Jeśli system nie pozwala uruchomić AppImage z FUSE, w katalogu pobierania wykonaj:
 
 ```bash
-chmod +x RemotePC-2.1.0-x86_64.AppImage
-./RemotePC-2.1.0-x86_64.AppImage --appimage-extract-and-run
+chmod +x RemotePC-2.1.1-x86_64.AppImage
+./RemotePC-2.1.1-x86_64.AppImage --appimage-extract-and-run
 ```
 
 Na Fedorze funkcje sterowania i sprzętu korzystają z narzędzi KDE i Linuksa (m.in. kdialog, wl-clipboard, gtk-launch, curl, pciutils, dmidecode). Jeśli ich brakuje: `sudo dnf install kdialog wl-clipboard gtk3 curl pciutils dmidecode fontconfig libxkbcommon`.
@@ -30,7 +30,7 @@ Na Fedorze funkcje sterowania i sprzętu korzystają z narzędzi KDE i Linuksa (
 
 W obu aplikacjach wybierz **Sprawdź aktualizację**. Na PC pobrany pakiet zostanie zweryfikowany, podmieniony i uruchomiony ponownie. Na telefonie potwierdź systemowe okno instalacji (Android nie pozwala zwykłej aplikacji na cichą instalację APK). Dane i parowanie pozostają na urządzeniu.
 
-Jeśli aktualizacje wymagają dostępu do prywatnego GitHub, ustaw jednorazowo token ograniczony do tego repozytorium (Contents: Read-only). Linux może skorzystać również z istniejącego logowania `gh`. Token nie jest osadzony w pakietach. Wydania od 2.1.0 nie zawierają osobnego serwera Linux.
+Od 2.1.1 aktualizacje pochodzą z publicznego kanału RemotePC-Releases. Nie potrzebujesz konta GitHub, tokenu ani logowania `gh`. Weryfikacja podpisu APK i sum SHA-256 pozostaje włączona. Przy przejściu z 2.1.0 pobierz nowy pakiet jednorazowo. W Linuksie zamknij RemotePC z zasobnika i uruchom pobrany AppImage z opcją `--replace-installed` (oraz `--appimage-extract-and-run`, jeśli nie masz FUSE).
 
 ## Funkcje
 
@@ -44,4 +44,4 @@ Po zamknięciu okna PC RemotePC pozostaje w zasobniku KDE. Opcja **Zakończ Remo
 
 ## Kod źródłowy
 
-Android: Kotlin. Linux: Rust. [Budowanie i wydawanie](release/README.md) · [Wydania i zmiany](https://github.com/jakubzapasowe564-stack/RemotePC/releases).
+Android: Kotlin. Linux: Rust. [Budowanie i wydawanie](release/README.md) · [Wydania i zmiany](https://github.com/jakubzapasowe564-stack/RemotePC-Releases/releases).

@@ -1,5 +1,6 @@
 package pl.remotepc.mobile
 
 internal object ReleaseConfig {
-    const val BASE = "https://api.github.com/repos/jakubzapasowe564-stack/RemotePC"
+    // Public release binaries; no account or access token is needed by the app.
+    const val BASE = "https://github.com/jakubzapasowe564-stack/RemotePC-Releases/releases"
 }

@@ -2,7 +2,6 @@ package pl.remotepc.mobile
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.NotificationManager
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
@@ -25,10 +24,8 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -37,7 +34,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -286,10 +282,6 @@ class MainActivity : Activity() {
         live.state()
     }
 
-    internal fun requestGitHubAccess() {
-        if (foreground && !isDestroyed) githubAccess()
-    }
-
     private fun loadUi() {
         if (loaded) return
         loaded = true
@@ -302,35 +294,8 @@ class MainActivity : Activity() {
         }
     }
 
-    internal fun githubAccessResult(text: String) {
+    internal fun updateResult(text: String) {
         if (updater.required() && gate != null) message(text) else toast(text)
-    }
-
-    private fun githubAccess() {
-        val token = EditText(this).apply {
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            hint = "github_pat_…"
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Aktualizacje GitHub")
-            .setMessage("Podaj token ograniczony do repozytorium RemotePC z dostępem Contents: Read-only.")
-            .setView(token).setNegativeButton("Anuluj", null)
-            .setNeutralButton("Usuń token") { _, _ -> updater.setToken("") }
-            .setPositiveButton("Zapisz", null).create()
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val value = token.text.toString().trim()
-            if (!GITHUB_TOKEN.matches(value)) {
-                token.error = "Wpisz token GitHub z ograniczonym dostępem."
-                return@setOnClickListener
-            }
-            token.setText("")
-            dialog.dismiss()
-            updater.setToken(value)
-        }
     }
 
     private fun ssh(user: String, port: Int, copy: Boolean) {
@@ -355,9 +320,6 @@ class MainActivity : Activity() {
     }
 
     inner class Controls {
-        @JavascriptInterface
-        fun githubAccess() = whenUnlocked { this@MainActivity.githubAccess() }
-
         @JavascriptInterface
         fun checkUpdate() = whenUnlocked { updater.check() }
 
@@ -755,7 +717,6 @@ class MainActivity : Activity() {
             "serverLogs", "serverControl", "serverFolders",
         )
         private val CLIPBOARD_ACTIONS = setOf("clipSet", "clipGet")
-        private val GITHUB_TOKEN = Regex("github_pat_[A-Za-z0-9_]{20,250}")
         private val IPV4 = Regex("[0-9.]+")
         private val SSH_USER = Regex("[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}")
 

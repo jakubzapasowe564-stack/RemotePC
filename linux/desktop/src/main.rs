@@ -100,7 +100,6 @@ slint::slint! {
                 Button { text: "Odczytaj modele pamięci RAM"; clicked => { root.action("ram"); } }
                 Button { text: "Odłącz zapamiętany telefon"; clicked => { root.action("revoke"); } }
                 Button { text: "Sprawdź aktualizację · " + root.version; clicked => { root.action("update"); } }
-                Button { text: "Dostęp do GitHub"; clicked => { root.action("github"); } }
                 Button { text: "O programie"; clicked => { root.action("about"); } }
             }
         }
@@ -418,21 +417,6 @@ fn handle_action(action: SharedString, host: &Arc<Host<Desktop>>, window: &Weak<
                     Err(error) => message(&window, error.to_string()),
                 }
                 RUNNING.store(false, Ordering::Release);
-            });
-        }
-        "github" => {
-            let window = window.clone();
-            thread::spawn(move || {
-                let result = linux::command("kdialog", &["--title", "RemotePC · GitHub", "--password",
-                    "Wprowadź token tylko do odczytu repozytorium RemotePC (Contents: Read-only)."], Duration::from_secs(180));
-                match result {
-                    Ok(result) if result.success => match update::save_access(result.text.trim()) {
-                        Ok(()) => message(&window, "Zapisano dostęp do GitHub.".into()),
-                        Err(error) => message(&window, error.to_string()),
-                    },
-                    Ok(_) => {}
-                    Err(error) => message(&window, error.to_string()),
-                }
             });
         }
         "open" => {
