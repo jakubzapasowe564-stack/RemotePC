@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'release/notes/*.md'
+      - '.github/workflows/releases.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -34,10 +35,11 @@ jobs:
             tag=${notes##*/}
             tag=${tag%.md}
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            id=$(jq -r --arg tag "$tag" --rawfile notes "$notes" \
-              '.[][] | select(.tag_name == $tag and .body != $notes) | .id' <<< "$releases")
+            id=$(jq -r --arg tag "$tag" --arg title "RemotePC ${tag#v}" --rawfile notes "$notes" \
+              '[.[][] | select(.tag_name == $tag or (.draft == true and .name == $title and (.tag_name | startswith("untagged-"))))]
+               | if length == 1 and (.[0].body != $notes or .[0].tag_name != $tag) then .[0].id else empty end' <<< "$releases")
             [[ -n "$id" ]] || continue
-            gh api "repos/$GH_REPO/releases/$id" --method PATCH --field "body=@$notes" --jq .html_url
+            gh api "repos/$GH_REPO/releases/$id" --method PATCH --raw-field "tag_name=$tag" --field "body=@$notes" --jq .html_url
           done
 
   verify-and-prune:
