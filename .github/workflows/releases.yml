@@ -54,12 +54,12 @@ jobs:
           tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=${tag#v}
-          gh release download "$tag" --pattern remotepc-release.json --pattern remotepc-install.sh \
-            --pattern "RemotePC-$version.apk" --pattern "RemotePC-Linux-$version.zip"
+          gh release download "$tag" --pattern remotepc-release.json \
+            --pattern "RemotePC-$version.apk" --pattern "RemotePC-$version-x86_64.AppImage"
           jq -e --arg tag "$tag" --arg ver "$version" '
             .tag == $tag and .version_name == $ver and
             (.version_code | type == "number" and . > 0) and
-            .apk_path == ("RemotePC-"+$ver+".apk") and .linux_path == ("RemotePC-Linux-"+$ver+".zip") and
+            .apk_path == ("RemotePC-"+$ver+".apk") and .linux_path == ("RemotePC-"+$ver+"-x86_64.AppImage") and
             (.sha256 | test("^[0-9a-f]{64}$")) and (.linux_sha256 | test("^[0-9a-f]{64}$"))
           ' remotepc-release.json >/dev/null
           for kind in apk linux; do
@@ -74,8 +74,7 @@ jobs:
             [[ $(stat -c %s "$file") == "$size" ]]
             printf '%s  %s\n' "$hash" "$file" | sha256sum --check
           done
-          bash -n remotepc-install.sh
-          unzip -p "RemotePC-Linux-$version.zip" RemotePC-Linux/remotepc-install.sh | cmp remotepc-install.sh -
+          test "$(od -An -tx1 -j 8 -N 3 "RemotePC-$version-x86_64.AppImage" | tr -d ' \n')" = 414902
       - name: Usuń wydania poza pięcioma najnowszymi
         shell: bash
         run: |

@@ -20,6 +20,7 @@ internal class SavedDevices(context: Context) {
     init {
         synchronized(lock) {
             if (!catalog.getBoolean("migrated", false)) migrate()
+            if (pending.getString("role", "pc") != "pc") pending.edit().clear().apply()
         }
     }
 
@@ -45,7 +46,10 @@ internal class SavedDevices(context: Context) {
         if (edit.commit()) old.edit().clear().apply()
     }
 
-    fun active(): String = catalog.getString("active", "").orEmpty()
+    fun active(): String {
+        val selected = catalog.getString("active", "").orEmpty()
+        return selected.takeIf { it in ids() } ?: ids().firstOrNull().orEmpty()
+    }
     fun desktop(): SharedPreferences = prefs(catalog.getString("desktop", "").orEmpty())
     fun prefs(id: String): SharedPreferences =
         context.getSharedPreferences("trusted-device-$id", Context.MODE_PRIVATE)
@@ -54,7 +58,10 @@ internal class SavedDevices(context: Context) {
         val ids = mutableListOf<String>()
         try {
             val entries = JSONArray(catalog.getString("ids", "[]"))
-            for (index in 0 until entries.length()) ids.add(entries.getString(index))
+            for (index in 0 until entries.length()) {
+                val id = entries.getString(index)
+                if (prefs(id).getString("role", "pc") == "pc") ids.add(id)
+            }
         } catch (_: JSONException) {
             // Keep the readable entries of an older or partially written catalog.
         }

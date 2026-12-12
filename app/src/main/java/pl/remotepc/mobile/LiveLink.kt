@@ -104,6 +104,7 @@ internal class LiveLink(private val host: MainActivity) {
 
     @JvmOverloads
     fun pair(raw: String, hint: String, role: String = "pc") {
+        if (role != "pc") return
         val code = raw.replace("-", "").replace(" ", "").uppercase(Locale.ROOT)
         if (switching || !PAIR_CODE.matches(code) || !pairing.compareAndSet(false, true)) {
             emit("pairError", `object`("message", "Sprawdź szesnaście znaków kodu z PC."))

@@ -121,15 +121,14 @@ function routeGraphic(first, second) {
 function pairing() {
   return `<section class="view onboard">
     <div class="setuphead"><h1>Dodaj <strong>urządzenie.</strong></h1>
-    <p class="sub">${pairRole==="server"?"Uruchom agenta na serwerze Linux i wpisz kod z polecenia remotepc-server pair.":"Otwórz RemotePC na komputerze i wpisz kod. Użyj sieci lokalnej lub prywatnego VPN."}</p></div>
-    <div class="segments" aria-label="Typ urządzenia">${action("pair-pc","Komputer PC",pairRole==="pc"?"active":"")}${action("pair-server","Serwer Linux",pairRole==="server"?"active":"")}</div>
+    <p class="sub">Otwórz RemotePC na komputerze i wpisz kod. Użyj sieci lokalnej lub prywatnego VPN.</p></div>
     <div class="pairbox">${routeGraphic("monitor", "phone")}
       <label for="pairCode">Kod parowania</label>
       <div class="pairinputs">
       <input id="pairCode" class="textinput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="ABCD EFGH JKLM NPQR" aria-label="Kod z aplikacji na komputerze" value="${code}"></div>
-      <details ${pairHint?"open":""}><summary>Podaj adres IPv4 lub IPv4:port</summary><input class="textinput" id="pcIp" inputmode="url" placeholder="${pairRole==="server"?"np. 192.168.1.50:47442":"np. 192.168.1.8"}" value="${escapeHtml(pairHint)}"></details>
+      <details ${pairHint?"open":""}><summary>Podaj adres IPv4 lub IPv4:port</summary><input class="textinput" id="pcIp" inputmode="url" placeholder="np. 192.168.1.8" value="${escapeHtml(pairHint)}"></details>
     <p class="sub" role="status">${escapeHtml(pairMessage)}</p>
-    </div><div class="bottom">${primary("pair", "Sparuj urządzenie")}${action("skip","Pomiń","skip")}</div></section>`;
+    </div><div class="bottom">${primary("pair", "Sparuj urządzenie")}${action("skip","Pomiń","skip")}${action("check-update","Sprawdź aktualizację","secondary")}</div></section>`;
 }
 
 function updateDigits() {
