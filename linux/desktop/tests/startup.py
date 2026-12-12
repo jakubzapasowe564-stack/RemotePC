@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory() as temporary:
     try:
         # The listener starts before the window, so keep the process alive long enough to show it.
         with wait_for_port(desktop) as socket_fd:
+            socket_fd.settimeout(7)
             time.sleep(0.65)
             if desktop.poll() is not None:
                 raise RuntimeError(desktop.stderr.read().decode())
