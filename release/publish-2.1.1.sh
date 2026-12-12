@@ -3,7 +3,6 @@ set -euo pipefail
 umask 077
 
 repo=jakubzapasowe564-stack/RemotePC
-channel=jakubzapasowe564-stack/RemotePC-Releases
 version=2.1.1
 tag=v$version
 previous_tag=v2.1.0
@@ -23,23 +22,31 @@ keystore=${1:-"$HOME/Documents/Codex/2026-12-03/new-chat-2/signing/RemotePC-rele
 if ! gh auth status --hostname github.com >/dev/null 2>&1; then
     gh auth login --hostname github.com --web --git-protocol https
 fi
+# The owner requested public visibility for the existing RemotePC repository.
+visibility=$(gh repo view "$repo" --json visibility --jq .visibility)
+if [[ "$visibility" != PUBLIC ]]; then
+    [[ "$visibility" == PRIVATE ]] || fail "Nieznana widoczność repozytorium: $visibility"
+    gh repo edit "$repo" --visibility public --accept-visibility-change-consequences
+fi
+[[ $(gh repo view "$repo" --json visibility --jq .visibility) == PUBLIC ]] ||
+    fail 'Nie udało się ustawić publicznego repozytorium.'
 latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
 if [[ "$latest" == "$tag" ]]; then
-    [[ $(gh api "repos/$channel/releases/latest" --jq .tag_name) == "$tag" ]] ||
-        fail 'Wersja jest w prywatnym repozytorium, ale brakuje jej w kanale publicznym.'
-    gh release view "$tag" -R "$channel" --json url --jq .url
+    gh release view "$tag" -R "$repo" --json url --jq .url
     exit 0
 fi
 [[ "$latest" == "$previous_tag" ]] || fail "Nieoczekiwane najnowsze wydanie: $latest"
 [[ -r "$keystore" ]] || fail "Brakuje klucza wydania: $keystore"
 
-# Use the draft target, so documentation-only commits do not invalidate the tested build.
-commit=$(gh release view "$tag" -R "$repo" --json targetCommitish --jq .targetCommitish 2>/dev/null ||
-    gh api "repos/$repo/branches/main" --jq .commit.sha)
-[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Szkic wydania nie wskazuje konkretnego commitu."
-run=$(gh run list -R "$repo" --workflow prepare-release.yml --branch main --commit "$commit" \
-    --limit 10 --json databaseId --jq '.[0].databaseId // empty')
+# Select the newest preparation run and require the correct public update endpoint.
+run=$(gh run list -R "$repo" --workflow prepare-release.yml --branch main \
+    --limit 1 --json databaseId --jq '.[0].databaseId // empty')
 [[ "$run" =~ ^[0-9]+$ ]] || fail 'Nie znaleziono przebiegu budowania 2.1.1.'
+commit=$(gh run view "$run" -R "$repo" --json headSha --jq .headSha)
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail 'Nieprawidłowy commit kompilacji.'
+endpoint=$(gh api "repos/$repo/contents/app/src/main/java/pl/remotepc/mobile/ReleaseConfig.kt?ref=$commit" --jq .content | base64 -d)
+grep -Fq 'https://github.com/jakubzapasowe564-stack/RemotePC/releases' <<< "$endpoint" ||
+    fail 'Wybrany przebieg korzysta ze starego kanału. Poczekaj na nową kompilację.'
 gh run watch "$run" -R "$repo" --exit-status
 actual_head=$(gh run view "$run" -R "$repo" --json headSha --jq .headSha)
 [[ "$actual_head" == "$commit" ]] || fail 'Przebieg CI wskazuje na inny commit.'
@@ -170,46 +177,16 @@ for name in "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage" remotepc
     fi
 done
 
-# Public binary-only channel: never mirror the private source code.
-if ! gh repo view "$channel" --json visibility >/dev/null 2>&1; then
-    gh repo create "$channel" --public --add-readme --description "RemotePC — oficjalne pliki instalacyjne i aktualizacje"
-fi
-[[ $(gh repo view "$channel" --json visibility --jq .visibility) == PUBLIC ]] ||
-    fail 'Kanał aktualizacji nie jest publiczny. Nie zmieniam widoczności istniejącego repozytorium.'
-if ! gh release view "$tag" -R "$channel" --json url >/dev/null 2>&1; then
-    channel_branch=$(gh repo view "$channel" --json defaultBranchRef --jq .defaultBranchRef.name)
-    channel_commit=$(gh api "repos/$channel/commits/$channel_branch" --jq .sha)
-    gh release view "$tag" -R "$repo" --json body --jq .body > "$work/notes.md"
-    gh release create "$tag" -R "$channel" --draft --target "$channel_commit" \
-        --title "RemotePC $version" --notes-file "$work/notes.md"
-fi
-mkdir -p "$work/channel"
-channel_assets=$(gh release view "$tag" -R "$channel" --json assets --jq '.assets[].name')
-for name in "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage" remotepc-release.json; do
-    if grep -Fxq -- "$name" <<< "$channel_assets"; then
-        gh release download "$tag" -R "$channel" -p "$name" -D "$work/channel"
-        cmp -s -- "$work/release/$name" "$work/channel/$name" ||
-            fail "Plik publicznego wydania różni się od sprawdzonego pakietu: $name"
-    else
-        [[ $(gh release view "$tag" -R "$channel" --json isDraft --jq .isDraft) == true ]] ||
-            fail 'Niepełne publiczne wydanie. Nie nadpisuję opublikowanych plików.'
-        gh release upload "$tag" -R "$channel" "$work/release/$name"
-    fi
-done
-if [[ $(gh release view "$tag" -R "$channel" --json isDraft --jq .isDraft) == true ]]; then
-    gh release edit "$tag" -R "$channel" --draft=false --latest
-fi
-# Confirm the exact endpoint the two installed apps will use, WITHOUT authentication.
-for name in remotepc-release.json "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage"; do
-    curl --disable --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' \
-        "https://github.com/$channel/releases/latest/download/$name" -o "$work/public-$name"
-    cmp -s -- "$work/public-$name" "$work/release/$name" ||
-        fail "Anonimowe pobranie zwróciło inny plik: $name"
-done
-
 [[ $(gh api "repos/$repo/releases/latest" --jq .tag_name) == "$previous_tag" ]] ||
     fail 'Najnowsze wydanie zmieniło się w czasie przygotowywania paczki.'
 gh release edit "$tag" -R "$repo" --draft=false --latest
 [[ $(gh api "repos/$repo/releases/latest" --jq .tag_name) == "$tag" ]] ||
     fail "GitHub nie wskazuje $tag jako najnowszego wydania."
-gh release view "$tag" -R "$channel" --json url --jq .url
+# Check all three assets using the same anonymous URLs as the applications.
+for name in remotepc-release.json "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage"; do
+    curl --disable --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+        "https://github.com/$repo/releases/latest/download/$name" -o "$work/public-$name"
+    cmp -s -- "$work/public-$name" "$work/release/$name" ||
+        fail "Anonimowe pobranie zwróciło inny plik: $name"
+done
+gh release view "$tag" -R "$repo" --json url --jq .url

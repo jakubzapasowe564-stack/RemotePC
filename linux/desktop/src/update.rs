@@ -9,7 +9,7 @@ use std::{
 };
 use remotepc_host::linux;
 
-const RELEASES: &str = "https://github.com/jakubzapasowe564-stack/RemotePC-Releases/releases";
+const RELEASES: &str = "https://github.com/jakubzapasowe564-stack/RemotePC/releases";
 pub const VERSION: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../release/version.txt"));
 const LIMIT: u64 = 300 * 1024 * 1024;
 

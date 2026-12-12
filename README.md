@@ -4,14 +4,14 @@ RemotePC pozwala sterować komputerem z telefonu przez lokalną sieć IPv4 lub p
 
 ## Pobieranie
 
-[**Pobierz najnowszą wersję**](https://github.com/jakubzapasowe564-stack/RemotePC-Releases/releases/latest)
+[**Pobierz najnowszą wersję**](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)
 
 | Urządzenie | Plik |
 | --- | --- |
 | Android | `RemotePC-<wersja>.apk` |
 | Linux x86_64 | `RemotePC-<wersja>-x86_64.AppImage` |
 
-Pakiety są dostępne publicznie, bez konta i tokenu GitHub. Kod źródłowy pozostaje prywatny.
+Kod źródłowy i pakiety są publiczne, bez konta i tokenu GitHub.
 
 ## Instalacja
 
@@ -30,7 +30,7 @@ Na Fedorze funkcje sterowania i sprzętu korzystają z narzędzi KDE i Linuksa (
 
 W obu aplikacjach wybierz **Sprawdź aktualizację**. Na PC pobrany pakiet zostanie zweryfikowany, podmieniony i uruchomiony ponownie. Na telefonie potwierdź systemowe okno instalacji (Android nie pozwala zwykłej aplikacji na cichą instalację APK). Dane i parowanie pozostają na urządzeniu.
 
-Od 2.1.1 aktualizacje pochodzą z publicznego kanału RemotePC-Releases. Nie potrzebujesz konta GitHub, tokenu ani logowania `gh`. Weryfikacja podpisu APK i sum SHA-256 pozostaje włączona. Przy przejściu z 2.1.0 pobierz nowy pakiet jednorazowo. W Linuksie zamknij RemotePC z zasobnika i uruchom pobrany AppImage z opcją `--replace-installed` (oraz `--appimage-extract-and-run`, jeśli nie masz FUSE).
+Od 2.1.1 aktualizacje pochodzą z publicznych wydań RemotePC. Nie potrzebujesz konta GitHub, tokenu ani logowania `gh`. Weryfikacja podpisu APK i sum SHA-256 pozostaje włączona. Przy przejściu z 2.1.0 pobierz nowy pakiet jednorazowo. W Linuksie zamknij RemotePC z zasobnika i uruchom pobrany AppImage z opcją `--replace-installed` (oraz `--appimage-extract-and-run`, jeśli nie masz FUSE).
 
 ## Funkcje
 
@@ -44,4 +44,4 @@ Po zamknięciu okna PC RemotePC pozostaje w zasobniku KDE. Opcja **Zakończ Remo
 
 ## Kod źródłowy
 
-Android: Kotlin. Linux: Rust. [Budowanie i wydawanie](release/README.md) · [Wydania i zmiany](https://github.com/jakubzapasowe564-stack/RemotePC-Releases/releases).
+Android: Kotlin. Linux: Rust. [Budowanie i wydawanie](release/README.md) · [Wydania i zmiany](https://github.com/jakubzapasowe564-stack/RemotePC/releases).

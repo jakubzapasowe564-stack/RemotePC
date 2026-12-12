@@ -5,6 +5,7 @@ on:
       - main
     paths:
       - 'app/build.gradle'
+      - '.github/workflows/prepare-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
 
 concurrency:
   group: remotepc-release-preparation
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   android:
@@ -95,9 +96,21 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          existing=$(gh api --paginate "repos/$GH_REPO/releases" | jq -r '.[] | select(.tag_name == env.TAG) | .html_url')
-          if [[ -n "$existing" ]]; then
-            printf '%s\n' "$existing"
+          existing=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag or (.draft == true and .name == ("RemotePC " + ($tag | ltrimstr("v"))) and (.tag_name | startswith("untagged-"))))] ')
+          [[ $(jq length <<< "$existing") -le 1 ]] || { echo "::error::Niejednoznaczne wydanie $TAG."; exit 1; }
+          if [[ $(jq length <<< "$existing") == 1 ]]; then
+            if [[ $(jq -r '.[0].draft' <<< "$existing") == false ]]; then
+              echo "Wydanie $TAG jest już opublikowane."
+              exit 0
+            fi
+            if [[ $(jq -r '.[0].target_commitish' <<< "$existing") == "$GITHUB_SHA" && $(jq -r '.[0].tag_name' <<< "$existing") == "$TAG" ]]; then
+              exit 0
+            fi
+            [[ $(jq '.[0].assets | length' <<< "$existing") == 0 ]] || { echo "::error::Starszy szkic zawiera pliki; nie nadpisuję ich."; exit 1; }
+            id=$(jq -r '.[0].id' <<< "$existing")
+            gh api "repos/$GH_REPO/releases/$id" --method PATCH \
+              --raw-field "tag_name=$TAG" --raw-field "target_commitish=$GITHUB_SHA" \
+              --field "body=@release/notes/$TAG.md" --jq .html_url
             exit 0
           fi
 
