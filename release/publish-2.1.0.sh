@@ -30,8 +30,9 @@ fi
 [[ "$latest" == "$previous_tag" ]] || fail "Nieoczekiwane najnowsze wydanie: $latest"
 [[ -r "$keystore" ]] || fail "Brakuje klucza wydania: $keystore"
 
-# The newest official preparation run for this version must finish successfully.
-commit=$(gh api "repos/$repo/branches/main" --jq .commit.sha)
+# Use the draft target, so documentation-only commits do not invalidate the tested build.
+commit=$(gh release view "$tag" -R "$repo" --json targetCommitish --jq .targetCommitish)
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Szkic wydania nie wskazuje konkretnego commitu."
 run=$(gh run list -R "$repo" --workflow prepare-release.yml --branch main --commit "$commit" \
     --limit 10 --json databaseId --jq '.[0].databaseId // empty')
 [[ "$run" =~ ^[0-9]+$ ]] || fail 'Nie znaleziono przebiegu budowania 2.1.0.'
