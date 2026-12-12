@@ -281,7 +281,9 @@ fn run() -> Result<()> {
             if fs::remove_file(&marker).is_ok() {
                 let _ = window.show();
             }
-            render(&window, &refresh_host);
+            if window.window().is_visible() {
+                render(&window, &refresh_host);
+            }
         }
     });
     let wake = host.clone();

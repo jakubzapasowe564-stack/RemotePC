@@ -129,7 +129,6 @@ internal class LanWire @Throws(Exception::class) constructor(
 
     companion object {
         const val PORT = 47441
-        const val SERVER_PORT = 47442
         const val MAX_HEADER = 128 * 1024
         const val MAX_FILE = 5_000_000_000L
         private val randomSource = SecureRandom()

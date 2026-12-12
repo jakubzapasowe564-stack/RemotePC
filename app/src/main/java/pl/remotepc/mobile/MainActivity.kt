@@ -298,27 +298,6 @@ class MainActivity : Activity() {
         if (updater.required() && gate != null) message(text) else toast(text)
     }
 
-    private fun ssh(user: String, port: Int, copy: Boolean) {
-        val address = live.sshAddress()
-        if (!foreground || !IPV4.matches(address)) return
-        if (!SSH_USER.matches(user) || port !in 1..65535) {
-            event("error", LiveLink.`object`("message", "Podaj nazwę użytkownika SSH i port od 1 do 65535."))
-            return
-        }
-        val target = "$user@$address"
-        if (!copy) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("ssh://$target:$port")))
-                return
-            } catch (_: ActivityNotFoundException) {
-                // Leave the connection command in the clipboard when no SSH client is installed.
-            }
-        }
-        clipboard().setPrimaryClip(ClipData.newPlainText("SSH", "ssh -p $port $target"))
-        val message = if (copy) "Skopiowano polecenie SSH." else "Brak klienta SSH. Skopiowano polecenie do schowka."
-        event("notice", LiveLink.`object`("message", message))
-    }
-
     inner class Controls {
         @JavascriptInterface
         fun checkUpdate() = whenUnlocked { updater.check() }
@@ -354,9 +333,6 @@ class MainActivity : Activity() {
                 live.action(op, json)
             }
         }
-
-        @JavascriptInterface
-        fun openSsh(user: String, port: Int, copy: Boolean) = whenUnlocked { ssh(user, port, copy) }
 
         @JavascriptInterface
         fun sync(enabled: Boolean) = whenUnlocked {
@@ -713,12 +689,9 @@ class MainActivity : Activity() {
         )
         private val REMOTE_ACTIONS = setOf(
             "move", "click", "paste", "apps", "files", "launch", "stop", "power",
-            "tasks", "launchEntry", "terminate", "deviceInfo", "serverMetrics", "serverServices",
-            "serverLogs", "serverControl", "serverFolders",
+            "tasks", "launchEntry", "terminate", "deviceInfo",
         )
         private val CLIPBOARD_ACTIONS = setOf("clipSet", "clipGet")
-        private val IPV4 = Regex("[0-9.]+")
-        private val SSH_USER = Regex("[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}")
 
         private var focusedWindow: MainActivity? = null
 

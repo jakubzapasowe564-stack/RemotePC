@@ -49,7 +49,32 @@ const PROTECTED_PREFIXES: &[&str] = &[
 
 #[derive(Default)]
 pub struct TaskManager {
+    catalog: Option<(Instant, Vec<Application>)>,
     previous: HashMap<(i32, u64), (u64, Instant)>,
+}
+
+struct Application {
+    id: String,
+    name: String,
+    executable: Option<PathBuf>,
+}
+
+fn installed_apps() -> Vec<Application> {
+    let locales = get_languages_from_env();
+    let mut apps: Vec<_> = catalog(&locales)
+        .into_iter()
+        .filter_map(|entry| {
+            let name: String = entry.name(&locales)?.chars().take(100).collect();
+            Some(Application {
+                id: app_id(&entry),
+                name,
+                executable: app_executable(&entry),
+            })
+        })
+        .collect();
+    apps.sort_by_cached_key(|app| app.name.to_lowercase());
+    apps.truncate(200);
+    apps
 }
 
 struct Process {
@@ -63,8 +88,6 @@ struct Process {
 
 impl TaskManager {
     pub fn snapshot(&mut self) -> Result<Value> {
-        let locales = get_languages_from_env();
-        let applications = catalog(&locales);
         let mut current = HashMap::new();
         let mut rows = Vec::new();
         let mut running = HashSet::new();
@@ -80,36 +103,49 @@ impl TaskManager {
                     / 10.0
             });
             current.insert(key, (process.ticks, now));
-            let stoppable = can_stop(&process);
-            let row = json!({
-                "pid": process.pid, "name": process.name, "start": process.start,
-                "rss": process.rss, "cpu": cpu, "stoppable": stoppable,
-            });
-            rows.push((cpu.unwrap_or_default(), process.rss, process.pid, row));
-            running.insert(process.exe);
+            running.insert(process.exe.clone());
+            rows.push((cpu, process));
         }
         self.previous = current;
-        rows.sort_by(|a, b| {
-            b.0.total_cmp(&a.0)
-                .then_with(|| b.1.cmp(&a.1))
-                .then_with(|| a.2.cmp(&b.2))
+        rows.sort_by(|(cpu_a, a), (cpu_b, b)| {
+            cpu_b
+                .unwrap_or_default()
+                .total_cmp(&cpu_a.unwrap_or_default())
+                .then_with(|| b.rss.cmp(&a.rss))
+                .then_with(|| a.pid.cmp(&b.pid))
         });
         let total = rows.len();
-        let processes: Vec<_> = rows.into_iter().take(200).map(|row| row.3).collect();
-        let mut apps: Vec<_> = applications
+        let processes: Vec<_> = rows
             .into_iter()
-            .filter_map(|entry| {
-                let name: String = entry.name(&locales)?.chars().take(100).collect();
-                let id = app_id(&entry);
-                let active = app_executable(&entry).is_some_and(|path| running.contains(&path));
-                Some((
-                    name.to_lowercase(),
-                    json!({"id": id, "name": name, "running": active}),
-                ))
+            .take(200)
+            .map(|(cpu, process)| {
+                json!({
+                    "pid": process.pid, "name": process.name, "start": process.start,
+                    "rss": process.rss, "cpu": cpu, "stoppable": can_stop(&process),
+                })
             })
             .collect();
-        apps.sort_by(|a, b| a.0.cmp(&b.0));
-        let apps: Vec<_> = apps.into_iter().take(200).map(|app| app.1).collect();
+
+        if self
+            .catalog
+            .as_ref()
+            .is_some_and(|(loaded, _)| loaded.elapsed() >= Duration::from_secs(60))
+        {
+            self.catalog = None;
+        }
+        let (_, catalog) = self
+            .catalog
+            .get_or_insert_with(|| (Instant::now(), installed_apps()));
+        let apps: Vec<_> = catalog
+            .iter()
+            .map(|app| {
+                let active = app
+                    .executable
+                    .as_ref()
+                    .is_some_and(|path| running.contains(path));
+                json!({"id": app.id, "name": app.name, "running": active})
+            })
+            .collect();
         Ok(json!({"processes": processes, "total": total, "apps": apps}))
     }
 }

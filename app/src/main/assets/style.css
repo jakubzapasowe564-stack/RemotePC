@@ -205,11 +205,5 @@ nav button[aria-current=page] span { background: #36261f }
 
 .specrow dd { white-space: pre-line; }
 .device-choice { width:100%; text-align:left; color:var(--text); }
-.device-choice small,.server-stat small { display:block; opacity:.72; }
-.server-grid { margin:16px 0; gap:10px; }
-.server-stat strong { display:block; margin:5px 0; font-size:clamp(14px,4vw,20px); }
-.server-stat progress { width:100%; accent-color:var(--accent); }
-.server-service { margin:12px 0; overflow-wrap:anywhere; }
-.server-service .actions { justify-content:flex-start; flex-wrap:wrap; margin-top:8px; }
-.server-log { white-space:pre-wrap; overflow-wrap:anywhere; max-height:57vh; overflow:auto; font-size:12px; }
-.server-path,.device-choice .grow { overflow-wrap:anywhere; min-width:0; }
+.device-choice small { display:block; opacity:.72; }
+.device-choice .grow { overflow-wrap:anywhere; min-width:0; }

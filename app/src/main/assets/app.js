@@ -24,7 +24,6 @@ function save(key, value) {
 
 const modules = [ [ "home", "Pulpit", "Pulpit" ], [ "tasks", "Procesy", "Menedżer zadań" ], [ "pad", "Gładzik", "Mysz i klawiatura" ], [ "files", "Pliki", "Transfer plików" ], [ "clip", "Schowek", "Synchronizacja schowka" ] ];
 
-const serverTabs=[["home","Stan"],["services","Usługi"],["folders","Foldery"]];
 
 const catalog = [ [ "globe", "Przeglądarka" ], [ "files", "Menedżer plików" ], [ "terminal", "Terminal" ], [ "music", "Odtwarzacz muzyki" ] ];
 
@@ -89,13 +88,10 @@ function sheet(title, desc, content) {
 }
 
 function go(to) {
-  if (!(isServer()?serverTabs:modules).some(m => m[0] === to) && ![ "pair", "perms" ].includes(to)) return;
+  if (!modules.some(m => m[0] === to) && ![ "pair", "perms" ].includes(to)) return;
   closeSheet();
   screen = to;
   if(to==="tasks"&&remotePC.paired)refreshTasks();
-  if(isServer()&&remotePC.online&&to==="home")sendPC("serverMetrics");
-  if(isServer()&&remotePC.online&&to==="services")loadServices();
-  if(isServer()&&remotePC.online&&to==="folders")loadFolders();
   window.scrollTo(0, 0);
   render();
 }
@@ -109,8 +105,8 @@ function topbar(isSetup) {
 }
 
 function navbar() {
-  const tabs = (isServer()?serverTabs:modules).map(([id, label]) => action("tab-" + id,
-    `<span>${icon(id==="services"?"terminal":id==="folders"?"files":id, 21)}</span>${label}`, "", screen === id ? 'aria-current="page"' : ""));
+  const tabs = modules.map(([id, label]) => action("tab-" + id,
+    `<span>${icon(id, 21)}</span>${label}`, "", screen === id ? 'aria-current="page"' : ""));
   return `<nav aria-label="Nawigacja główna">${tabs.join("")}</nav>`;
 }
 
@@ -236,9 +232,7 @@ function render() {
   const pages = {
     pair: pairing,
     perms: permissionPage,
-    home: isServer()?serverDashboard:dashboard,
-    services: servicePage,
-    folders: folderPage,
+    home: dashboard,
     tasks: tasks,
     pad: pad,
     files: files,
@@ -250,7 +244,7 @@ function render() {
 
 function deviceMenu() {
   if(remotePC.paired)return liveMenu();
-  sheet("Komputer domowy", "Tryb demonstracyjny pozwala sprawdzić oba stany połączenia.", primary("setup-pc","Dodaj urządzenie","link")+status() + action("connect", online ? "Symuluj rozłączenie" : "Symuluj połączenie", "secondary") + action("permissions", "Uprawnienia Androida", "secondary") + '<span class="subtle">RemotePC · 1.7.0</span>');
+  sheet("Komputer domowy", "Tryb demonstracyjny pozwala sprawdzić oba stany połączenia.", primary("setup-pc","Dodaj urządzenie","link")+status() + action("connect", online ? "Symuluj rozłączenie" : "Symuluj połączenie", "secondary") + action("permissions", "Uprawnienia Androida", "secondary") + versionLabel());
 }
 
 function addFile(name, dir) {
@@ -449,10 +443,6 @@ document.addEventListener("pointercancel", () => drag = null);
 
 function back() {
   if (closeSheet()) return true;
-  if (screen==="folders"&&folderPath!=="/") {
-    loadFolders(parentFolder());
-    return true;
-  }
   if (screen === "perms") {
     go(read("ready", false) ? "home" : "pair");
     return true;

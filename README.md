@@ -1,47 +1,50 @@
 # RemotePC
 
-RemotePC pozwala sterować komputerem z telefonu przez lokalną sieć IPv4 lub prywatny VPN, np. Tailscale. Aplikacja na Androida działa od Androida 8. Program na PC jest przeznaczony dla Linuksa x86_64, w szczególności Fedory KDE na Waylandzie.
+Telefon z Androidem jako gładzik, klawiatura i menedżer plików dla komputera z Linuksem. Urządzenia łączą się przez lokalną sieć IPv4 lub prywatny VPN, np. Tailscale.
 
-## Pobieranie
+**[Pobierz RemotePC na telefon i komputer](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)**
 
-[**Pobierz najnowszą wersję**](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)
+| Urządzenie | Wymagania | Plik z wydania |
+| --- | --- | --- |
+| Telefon | Android 8 lub nowszy | `RemotePC-<wersja>.apk` |
+| Komputer | Linux x86_64, środowisko docelowe Fedora KDE z Waylandem | `RemotePC-<wersja>-x86_64.AppImage` |
 
-| Urządzenie | Plik |
-| --- | --- |
-| Android | `RemotePC-<wersja>.apk` |
-| Linux x86_64 | `RemotePC-<wersja>-x86_64.AppImage` |
+## Pierwsze połączenie
 
-Kod źródłowy i pakiety są publiczne, bez konta i tokenu GitHub.
+1. **Na PC** nadaj pobranemu AppImage uprawnienie do wykonywania i otwórz plik. RemotePC zainstaluje się na koncie użytkownika i doda skrót do menu aplikacji.
+2. **Na telefonie** zainstaluj APK, otwórz parowanie i wpisz 16-znakowy kod z okna RemotePC na komputerze. Kod działa przez 10 minut lub do pierwszego użycia.
+3. **Aby sterować kursorem**, na PC wybierz **Włącz mysz i klawiaturę** i zaakceptuj prośbę KDE o dostęp.
 
-## Instalacja
+Jeśli telefon nie wykrywa PC, wpisz ręcznie jego adres IPv4. W oknie programu na PC możesz udostępnić port 47441 (TCP i UDP) lokalnej podsieci. Po zamknięciu okna RemotePC nadal działa w zasobniku. Tam możesz zakończyć program.
 
-**Linux:** pobierz AppImage, w menedżerze plików nadaj mu uprawnienie do wykonywania i uruchom. Program instaluje się w katalogu użytkownika, dodaje pozycję w menu i autostart KDE. Nie trzeba rozpakowywać archiwum. Jeśli system nie pozwala uruchomić AppImage z FUSE, w katalogu pobierania wykonaj:
+## Co możesz zrobić z telefonu
 
-```bash
-chmod +x RemotePC-2.1.1-x86_64.AppImage
-./RemotePC-2.1.1-x86_64.AppImage --appimage-extract-and-run
-```
-
-Na Fedorze funkcje sterowania i sprzętu korzystają z narzędzi KDE i Linuksa (m.in. kdialog, wl-clipboard, gtk-launch, curl, pciutils, dmidecode). Jeśli ich brakuje: `sudo dnf install kdialog wl-clipboard gtk3 curl pciutils dmidecode fontconfig libxkbcommon`.
-
-**Android:** zainstaluj APK. Na pierwszym uruchomieniu otwórz RemotePC na PC, wybierz na telefonie parowanie i wpisz 16-znakowy kod. Jeśli wykrywanie nie działa, wpisz adres IPv4 komputera. Na PC kliknij **Włącz mysz i klawiaturę** i zaakceptuj prośbę KDE o dostęp. Port PC to 47441 TCP i UDP; można go udostępnić lokalnej podsieci z okna programu.
+- Przesuwać kursor, klikać i wklejać tekst do aktywnego okna.
+- Wysyłać i odbierać pliki do 5 GB oraz synchronizować schowek. Kafelek **Wyślij schowek na PC** działa także z innych aplikacji.
+- Przeglądać procesy i ich zużycie CPU oraz RAM, uruchamiać aplikacje i sprawdzać modele podzespołów.
+- Wybudzić komputer przez Wake-on-LAN, jeśli sprzęt i sieć obsługują tę funkcję.
 
 ## Aktualizacje
 
-W obu aplikacjach wybierz **Sprawdź aktualizację**. Na PC pobrany pakiet zostanie zweryfikowany, podmieniony i uruchomiony ponownie. Na telefonie potwierdź systemowe okno instalacji (Android nie pozwala zwykłej aplikacji na cichą instalację APK). Dane i parowanie pozostają na urządzeniu.
+Wybierz **Sprawdź aktualizację** w aplikacji na urządzeniu, które chcesz zaktualizować. Od 2.1.1 pakiety są pobierane z publicznych wydań GitHuba bez konta i tokenu. PC sprawdza sumę pakietu i uruchamia nową wersję. Na Androidzie potwierdź instalację podpisanego APK. Parowanie jest zachowywane.
 
-Od 2.1.1 aktualizacje pochodzą z publicznych wydań RemotePC. Nie potrzebujesz konta GitHub, tokenu ani logowania `gh`. Weryfikacja podpisu APK i sum SHA-256 pozostaje włączona. Przy przejściu z 2.1.0 pobierz nowy pakiet jednorazowo. W Linuksie zamknij RemotePC z zasobnika i uruchom pobrany AppImage z opcją `--replace-installed` (oraz `--appimage-extract-and-run`, jeśli nie masz FUSE).
+<details>
+<summary>Fedora, uruchamianie bez FUSE i przejście z wersji 2.1.0</summary>
 
-## Funkcje
+Jeśli brakuje narzędzi do obsługi schowka, okien dialogowych lub odczytu sprzętu, na Fedorze zainstaluj zależności:
 
-- Gładzik, mysz, klawiatura i uruchamianie aplikacji.
-- Synchronizacja schowka, także odbieranie przy włączonym ekranie. Kafelek **Wyślij schowek na PC** umożliwia wysyłanie z innych aplikacji.
-- Pliki w obu kierunkach (do 5 GB na plik) oraz wybór folderu odbioru.
-- Informacje o sprzęcie, procesach i zarządzanie zasilaniem.
-- Wake-on-LAN na kompatybilnym sprzęcie.
+```bash
+sudo dnf install kdialog wl-clipboard gtk3 curl pciutils dmidecode fontconfig libxkbcommon
+```
 
-Po zamknięciu okna PC RemotePC pozostaje w zasobniku KDE. Opcja **Zakończ RemotePC** zatrzymuje połączenia. Kod parowania wygasa po 10 minutach albo po użyciu; kolejne połączenia wykorzystują zapisane dane TLS i token. Dostęp można odebrać przyciskiem **Odłącz zapamiętany telefon**.
+Jeśli AppImage nie uruchamia się z powodu braku FUSE, uruchom pobrany plik z opcją `--appimage-extract-and-run`.
 
-## Kod źródłowy
+Przy przejściu z 2.1.0 pobierz oba nowe pakiety ręcznie. Na PC zakończ RemotePC z zasobnika i uruchom pobrany AppImage z opcją `--replace-installed`. Możesz połączyć ją z opcją uruchamiania bez FUSE.
 
-Android: Kotlin. Linux: Rust. [Budowanie i wydawanie](release/README.md) · [Wydania i zmiany](https://github.com/jakubzapasowe564-stack/RemotePC/releases).
+</details>
+
+## Projekt
+
+Android korzysta z Kotlina i lokalnego interfejsu WebView. Aplikacja linuksowa jest napisana w Ruście. Każde wydanie ma własny, krótki opis zmian.
+
+[Budowanie i wydawanie](release/README.md) · [Historia wydań](https://github.com/jakubzapasowe564-stack/RemotePC/releases)

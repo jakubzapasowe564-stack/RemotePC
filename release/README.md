@@ -18,7 +18,7 @@ python3 release/package.py --linux-only dist
 
 ## Wydanie
 
-Wersję ustaw w `app/build.gradle`, `release/version.txt` i widoku urządzeń Androida. Opis zmian przygotuj w `release/notes/vX.Y.Z.md`.
+Wersję ustaw w `app/build.gradle` i `release/version.txt`. Opis zmian przygotuj w `release/notes/vX.Y.Z.md`.
 
 GitHub Actions buduje APK do podpisania, testuje i buduje AppImage, po czym tworzy szkic wydania. Aby Android mógł zaktualizować poprzednią wersję, APK musi zostać podpisany tym samym kluczem. Po podpisaniu:
 
@@ -28,4 +28,4 @@ python3 release/package.py RemotePC-X.Y.Z.apk RemotePC-X.Y.Z-x86_64.AppImage dis
 
 Publikuj razem podpisany APK, AppImage i `remotepc-release.json`. Manifest zawiera wersje, rozmiary i SHA-256. Nie publikuj niepodpisanego APK. Każde wydanie ma osobny opis zmian.
 
-Od 2.1.1 aplikacje pobierają aktualizacje bez tokenu z publicznych wydań RemotePC. Skrypt `release/publish-2.1.1.sh` podpisuje APK lokalnie, publikuje gotowe pakiety i sprawdza anonimowe pobieranie z GitHub Releases.
+Od 2.1.1 aplikacje pobierają aktualizacje bez tokenu z publicznych wydań RemotePC. Skrypt `release/publish.sh` podpisuje APK lokalnie, publikuje gotowe pakiety i sprawdza anonimowe pobieranie z GitHub Releases.

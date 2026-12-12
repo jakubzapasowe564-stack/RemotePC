@@ -57,7 +57,6 @@ internal class LiveLink(private val host: MainActivity) {
     fun paired(): Boolean = prefs.contains("token")
     fun usable(): Boolean = paired() && online && !switching
     fun server(): Boolean = get("role") == "server"
-    fun sshAddress(): String = if (server() && paired() && !switching) get("ip") else ""
     private fun port(): Int = prefs.getInt("port", LanWire.PORT)
     private fun get(key: String): String = prefs.string(key)
 
@@ -88,6 +87,7 @@ internal class LiveLink(private val host: MainActivity) {
     fun state() {
         val settings = host.getPreferences(0)
         val state = JSONObject()
+            .put("version", BuildConfig.VERSION_NAME)
             .put("paired", paired()).put("online", online && paired())
             .put("name", get("name")).put("sync", settings.getBoolean("liveSync", false))
             .put("id", devices.active()).put("address", get("ip"))
@@ -113,8 +113,8 @@ internal class LiveLink(private val host: MainActivity) {
         val current = generation
         queue.execute {
             try {
-                val expected = if (role == "server") "server" else "pc"
-                val (address, port) = pairAddress(hint, expected)
+                val expected = "pc"
+                val (address, port) = pairAddress(hint)
                 val peer = LanWire.discover(code, "", address, port)
                 val token = LanWire.random(32)
                 val request = `object`("op", "pair").put("code", code).put("token", token)
@@ -144,9 +144,9 @@ internal class LiveLink(private val host: MainActivity) {
         }
     }
 
-    private fun pairAddress(hint: String, role: String): Pair<String, Int> {
+    private fun pairAddress(hint: String): Pair<String, Int> {
         val address = hint.trim()
-        if (':' !in address) return address to if (role == "server") LanWire.SERVER_PORT else LanWire.PORT
+        if (':' !in address) return address to LanWire.PORT
         val parts = address.split(':')
         if (parts.size != 2 || !PORT_PATTERN.matches(parts[1])) {
             throw IOException("Podaj adres IPv4 lub IPv4:port.")
@@ -400,8 +400,7 @@ internal class LiveLink(private val host: MainActivity) {
     }
 
     fun action(op: String, payload: String) {
-        if (op.startsWith("server") && !server()) return
-        if (server() && !op.startsWith("server") && op != "deviceInfo") return
+        if (server()) return
         if (!usable()) {
             emit("error", `object`("message", "Komputer jest offline."))
             return
@@ -410,10 +409,9 @@ internal class LiveLink(private val host: MainActivity) {
         if (motion && !moving.compareAndSet(false, true)) return
         val current = generation
         queue.execute {
-            var args: JSONObject? = null
             try {
                 if (closed || current != generation || !visible || host.locked()) return@execute
-                args = JSONObject(payload)
+                val args = JSONObject(payload)
                 val result = command(args.put("op", op))
                 if (current != generation || closed) return@execute
                 if (op == "clipGet" || (op == "clipWatch" && result.has("text"))) {
@@ -423,13 +421,7 @@ internal class LiveLink(private val host: MainActivity) {
             } catch (error: Exception) {
                 reset()
                 if (current != generation || closed || op == "clipWatch") return@execute
-                if ((op == "serverFolders" || op == "serverServices") && args != null) {
-                    emit(
-                        "serverError",
-                        `object`("op", op).put("message", error.message).put("deviceId", devices.active())
-                            .put("path", args.optString("path")).put("page", args.optInt("page")),
-                    )
-                } else if (motion) {
+                if (motion) {
                     host.motionError(error.message)
                 } else {
                     report(error)
