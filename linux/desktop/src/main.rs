@@ -2,6 +2,7 @@ mod commands;
 mod input;
 mod network;
 mod tasks;
+mod update;
 
 use std::{
     env, fs,
@@ -57,6 +58,7 @@ slint::slint! {
         in property <string> input_state;
         in property <string> folders;
         in property <string> message;
+        in property <string> version;
         callback action(string);
 
         ScrollView {
@@ -97,6 +99,8 @@ slint::slint! {
                 Button { text: "Skonfiguruj Wake-on-LAN"; clicked => { root.action("wake"); } }
                 Button { text: "Odczytaj modele pamięci RAM"; clicked => { root.action("ram"); } }
                 Button { text: "Odłącz zapamiętany telefon"; clicked => { root.action("revoke"); } }
+                Button { text: "Sprawdź aktualizację · " + root.version; clicked => { root.action("update"); } }
+                Button { text: "Dostęp do GitHub"; clicked => { root.action("github"); } }
                 Button { text: "O programie"; clicked => { root.action("about"); } }
             }
         }
@@ -179,12 +183,22 @@ fn run() -> Result<()> {
         .is_some_and(|argument| argument == "--install-shortcuts")
     {
         let directory = PathBuf::from(arguments.next().context("Brakuje katalogu instalacji.")?);
-        return install_shortcuts(&directory);
+        let image = arguments.next().map(PathBuf::from);
+        return install_shortcuts(&directory, image.as_deref());
     }
+    if mode.as_deref().is_some_and(|argument| argument == "--after-update") {
+        let pid: i32 = arguments.next().context("Brakuje PID aktualizacji.")?.to_string_lossy().parse()?;
+        if pid <= 1 { return Err(anyhow!("Nieprawidłowy PID.")); }
+        for _ in 0..150 {
+            if unsafe { libc::kill(pid, 0) } != 0 { break; }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let after_update = mode.as_deref().is_some_and(|argument| argument == "--after-update");
     let autostart = mode
         .as_deref()
         .is_some_and(|argument| argument == "--autostart");
-    if mode.is_some() && !autostart {
+    if mode.is_some() && !autostart && !after_update {
         return Err(anyhow!("Użycie: remotepc-desktop [--autostart]"));
     }
 
@@ -219,6 +233,7 @@ fn run() -> Result<()> {
     }
 
     let window = ControlWindow::new()?;
+    window.set_version(update::VERSION.trim().into());
     slint::set_xdg_app_id("pl.remotepc.Host")?;
     window.set_address(
         network::active_network()
@@ -286,10 +301,10 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-fn install_shortcuts(directory: &Path) -> Result<()> {
+fn install_shortcuts(directory: &Path, image: Option<&Path>) -> Result<()> {
     let applications = linux::xdg("XDG_DATA_HOME", ".local/share")?.join("applications");
     let autostart = linux::xdg("XDG_CONFIG_HOME", ".config")?.join("autostart");
-    let binary = directory.join("remotepc-desktop");
+    let binary = image.map(Path::to_path_buf).unwrap_or_else(|| directory.join("remotepc-desktop"));
     let path = binary
         .to_str()
         .context("Nieprawidłowa ścieżka instalacji.")?;
@@ -303,10 +318,11 @@ fn install_shortcuts(directory: &Path) -> Result<()> {
         }
         command.push(character);
     }
+    let runtime = if image.is_some() { " --appimage-extract-and-run" } else { "" };
     for (folder, options) in [(applications, ""), (autostart, " --autostart")] {
         fs::create_dir_all(&folder)?;
         let entry = format!(
-            "[Desktop Entry]\nType=Application\nName=RemotePC\nComment=Sterowanie komputerem z telefonu\nExec=\"{command}\"{options}\nIcon=pl.remotepc.Host\nTerminal=false\nCategories=Network;Utility;\n"
+            "[Desktop Entry]\nType=Application\nName=RemotePC\nComment=Sterowanie komputerem z telefonu\nExec=\"{command}\"{runtime}{options}\nIcon=pl.remotepc.Host\nTerminal=false\nCategories=Network;Utility;\n"
         );
         linux::atomic_write(&folder.join("pl.remotepc.Host.desktop"), entry.as_bytes())?;
     }
@@ -383,6 +399,42 @@ fn handle_action(action: SharedString, host: &Arc<Host<Desktop>>, window: &Weak<
             }
         }
         "input" => host.commands().portal.start(),
+        "update" => {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static RUNNING: AtomicBool = AtomicBool::new(false);
+            if RUNNING.swap(true, Ordering::AcqRel) { return; }
+            let window = window.clone();
+            thread::spawn(move || {
+                match update::check(|status| message(&window, status.into())) {
+                    Ok(Some(image)) => {
+                        let start = Command::new(image).args(["--appimage-extract-and-run", "--after-update", &std::process::id().to_string()])
+                            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+                        match start {
+                            Ok(_) => { let _ = slint::quit_event_loop(); }
+                            Err(_) => message(&window, "Aktualizacja zapisana. Uruchom RemotePC ponownie.".into()),
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => message(&window, error.to_string()),
+                }
+                RUNNING.store(false, Ordering::Release);
+            });
+        }
+        "github" => {
+            let window = window.clone();
+            thread::spawn(move || {
+                let result = linux::command("kdialog", &["--title", "RemotePC · GitHub", "--password",
+                    "Wprowadź token tylko do odczytu repozytorium RemotePC (Contents: Read-only)."], Duration::from_secs(180));
+                match result {
+                    Ok(result) if result.success => match update::save_access(result.text.trim()) {
+                        Ok(()) => message(&window, "Zapisano dostęp do GitHub.".into()),
+                        Err(error) => message(&window, error.to_string()),
+                    },
+                    Ok(_) => {}
+                    Err(error) => message(&window, error.to_string()),
+                }
+            });
+        }
         "open" => {
             let _ = Command::new("xdg-open")
                 .arg(host.folder(Folder::Receive))

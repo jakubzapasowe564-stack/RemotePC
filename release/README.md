@@ -1,37 +1,29 @@
 # Budowanie i wydawanie RemotePC
 
-Kod aplikacji Android jest w Kotlinie. WebView wyświetla zasoby HTML, CSS i JavaScript z katalogu `app/src/main/assets`. Program na PC i agent serwera są w Ruście. Oba korzystają z kodu protokołu w `linux/wire` i obsługi połączeń w `linux/host`.
+Android korzysta z Kotlina i lokalnych zasobów WebView. PC to Rust, a `linux/host` i `linux/wire` zawierają współdzieloną obsługę protokołu.
 
-## Android
-
-Otwórz główny katalog repozytorium w Android Studio z Android SDK 35. Do budowania z terminala potrzebujesz JDK 17 i Gradle 8.9.
+## Kompilacja
 
 ```bash
 gradle :app:testDebugUnitTest :app:assembleDebug
-```
-
-## Linux
-
-Do budowania potrzebny jest Rust, `pkg-config` i nagłówki OpenSSL. Okno programu na PC korzysta również z nagłówków Fontconfig. Na Fedorze pakiety deweloperskie nazywają się `openssl-devel` i `fontconfig-devel`, a na Debianie `libssl-dev` i `libfontconfig-dev`.
-
-```bash
-cargo build --locked --manifest-path linux/desktop/Cargo.toml
-cargo build --locked --manifest-path linux/host/Cargo.toml
 cargo test --locked --manifest-path linux/wire/Cargo.toml
+cargo test --locked --manifest-path linux/desktop/Cargo.toml
 ```
 
-Z repozytorium można też uruchomić `bash desktop/install.sh` albo `bash desktop/install-server.sh`. Oba instalatory budują program, gdy korzystasz ze źródeł. W paczce z Releases instalują gotowe pliki wykonywalne. Konfiguracja, parowania i klucze TLS pozostają w dotychczasowych katalogach stanu.
-
-Test zgodności uruchamia poprzedni agent serwera z tagu `v1.8.2`, a potem nowy z tym samym certyfikatem i zapisanym parowaniem. Sprawdza też wykrywanie, przesyłanie plików oraz odpowiedzi usług serwera.
-
-## Paczka wydania
-
-Numer wersji znajduje się w `app/build.gradle` i w widoku urządzeń w `app/src/main/assets/live.js`. Opis zmian dla danego wydania jest w pliku `release/notes/vX.Y.Z.md`. GitHub Actions kopiuje go do odpowiedniego wydania w Releases.
-
-Po zmianie wersji GitHub Actions buduje APK do podpisania i otwiera szkic wydania. APK przeznaczony do aktualizacji musi mieć ten sam podpis co poprzednia wersja. Po podpisaniu pliku utworzysz paczkę Linux i manifest poleceniem:
+Android wymaga SDK 35, JDK 17 i Gradle 8.9. Rust wymaga nagłówków OpenSSL, Fontconfig, Wayland i libxkbcommon. Do przygotowania jednoplikowego pakietu Linux potrzebny jest AppImageTool:
 
 ```bash
-python3 release/package.py RemotePC-X.Y.Z.apk katalog-wynikowy
+python3 release/package.py --linux-only dist
 ```
 
-Komplet wydania obejmuje podpisany APK, ZIP dla Linuksa, `remotepc-install.sh` oraz `remotepc-release.json`. Po publikacji GitHub Actions sprawdza rozmiary i sumy kontrolne paczek oraz zostawia pięć najnowszych stabilnych wydań.
+## Wydanie
+
+Wersję ustaw w `app/build.gradle`, `release/version.txt` i widoku urządzeń Androida. Opis zmian przygotuj w `release/notes/vX.Y.Z.md`.
+
+GitHub Actions buduje APK do podpisania, testuje i buduje AppImage, po czym tworzy szkic wydania. Aby Android mógł zaktualizować poprzednią wersję, APK musi zostać podpisany tym samym kluczem. Po podpisaniu:
+
+```bash
+python3 release/package.py RemotePC-X.Y.Z.apk RemotePC-X.Y.Z-x86_64.AppImage dist
+```
+
+Publikuj razem podpisany APK, AppImage i `remotepc-release.json`. Manifest zawiera wersje, rozmiary i SHA-256. Nie publikuj niepodpisanego APK. Każde wydanie ma osobny opis zmian.

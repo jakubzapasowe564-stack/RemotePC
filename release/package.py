@@ -1,25 +1,15 @@
-"""Package an already signed APK and the matching Linux release."""
+"""Build a single Linux AppImage or prepare the release manifest for signed APK + AppImage."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
-import zipfile
+import tempfile
 
 PROJECT = Path(__file__).resolve().parents[1]
-LINUX_FILES = {
-    "install.sh": "desktop/install.sh",
-    "install-server.sh": "desktop/install-server.sh",
-    "icon.svg": "desktop/icon.svg",
-    "server.example.json": "desktop/server.example.json",
-    "README.md": "README.md",
-    "remotepc-install.sh": "release/remotepc-install.sh",
-}
-AGENTS = {
-    "remotepc-desktop": "linux/desktop",
-    "remotepc-server": "linux/host",
-}
 
 
 def sha256(path):
@@ -29,59 +19,71 @@ def sha256(path):
             digest.update(chunk)
     return digest.hexdigest()
 
-def build_agents():
-    files = {}
-    for binary, crate in AGENTS.items():
-        root = PROJECT / crate
-        target = root / "target"
-        subprocess.run(
-            ["cargo", "build", "--release", "--locked", "--manifest-path", str(root / "Cargo.toml"),
-             "--target-dir", str(target), "--bin", binary],
-            check=True,
-        )
-        files[binary] = target / "release" / binary
-    return files
-
 
 def release_version():
     gradle = (PROJECT / "app/build.gradle").read_text()
     version = re.search(r"versionName '(\d+\.\d+\.\d+)'", gradle)[1]
     code = int(re.search(r"versionCode (\d+)", gradle)[1])
+    if (PROJECT / "release/version.txt").read_text().strip() != version:
+        raise SystemExit("Niespójna wersja Androida i Linuksa.")
     return version, code
 
 
 def package_linux(destination):
     version, _ = release_version()
+    destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    linux = destination / f"RemotePC-Linux-{version}.zip"
-    installer = PROJECT / "release/remotepc-install.sh"
-    files = {name: PROJECT / path for name, path in LINUX_FILES.items()}
-    files.update(build_agents())
-    with zipfile.ZipFile(linux, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, source in files.items():
-            archive.write(source, "RemotePC-Linux/" + name)
-    (destination / installer.name).write_bytes(installer.read_bytes())
-    return linux
+    root = PROJECT / "linux/desktop"
+    target = root / "target"
+    subprocess.run(
+        ["cargo", "build", "--release", "--locked", "--manifest-path", str(root / "Cargo.toml"),
+         "--target-dir", str(target), "--bin", "remotepc-desktop"],
+        check=True,
+    )
+    output = destination / f"RemotePC-{version}-x86_64.AppImage"
+    with tempfile.TemporaryDirectory() as directory:
+        appdir = Path(directory) / "RemotePC.AppDir"
+        binary = appdir / "usr/bin/remotepc-desktop"
+        binary.parent.mkdir(parents=True)
+        shutil.copy2(target / "release/remotepc-desktop", binary)
+        for name in ("AppRun", "pl.remotepc.Host.desktop"):
+            shutil.copy2(PROJECT / "release/appimage" / name, appdir / name)
+        (appdir / "AppRun").chmod(0o755)
+        shutil.copy2(PROJECT / "desktop/icon.svg", appdir / "pl.remotepc.Host.svg")
+        (appdir / ".DirIcon").symlink_to("pl.remotepc.Host.svg")
+        tool = os.environ.get("APPIMAGETOOL", "appimagetool")
+        command = [tool, "--appimage-extract-and-run", "--no-appstream"]
+        if runtime := os.environ.get("APPIMAGE_RUNTIME"):
+            command.extend(["--runtime-file", runtime])
+        subprocess.run(command + [str(appdir), str(output)],
+                       env={**os.environ, "ARCH": "x86_64", "VERSION": version}, check=True)
+    subprocess.run([str(output), "--appimage-extract-and-run", "--self-test"], check=True)
+    return output
 
 
-def package(apk, destination):
+def manifest(apk, image, destination):
     version, code = release_version()
     if not apk.is_file() or apk.name != f"RemotePC-{version}.apk":
         raise SystemExit(f"Podaj podpisany plik RemotePC-{version}.apk.")
-    linux = package_linux(destination)
+    if not image.is_file() or image.name != f"RemotePC-{version}-x86_64.AppImage":
+        raise SystemExit("Podaj gotowy AppImage z tej samej wersji.")
+    with image.open("rb") as stream:
+        header = stream.read(11)
+    if header[:4] != b"\x7fELF" or header[8:11] != b"AI\x02":
+        raise SystemExit("Nieprawidłowy AppImage.")
+    destination.mkdir(parents=True, exist_ok=True)
     summary = {
         "tag": "v" + version, "version_name": version, "version_code": code,
         "apk_path": apk.name, "size_bytes": apk.stat().st_size, "sha256": sha256(apk),
-        "linux_path": linux.name, "linux_size_bytes": linux.stat().st_size, "linux_sha256": sha256(linux),
+        "linux_path": image.name, "linux_size_bytes": image.stat().st_size, "linux_sha256": sha256(image),
     }
     (destination / "remotepc-release.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(summary["tag"], summary["apk_path"], summary["linux_path"])
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("Użycie: python3 release/package.py PODPISANY_APK|--linux-only KATALOG_WYNIKOWY")
-    if sys.argv[1] == "--linux-only":
+    if len(sys.argv) == 3 and sys.argv[1] == "--linux-only":
         package_linux(Path(sys.argv[2]))
+    elif len(sys.argv) == 4:
+        manifest(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
     else:
-        package(Path(sys.argv[1]), Path(sys.argv[2]))
+        raise SystemExit("Użycie: package.py --linux-only KATALOG lub package.py PODPISANY_APK APPIMAGE KATALOG")

@@ -52,7 +52,6 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
-    private var splash: View? = null
     private var gate: ScrollView? = null
     private lateinit var releaseName: TextView
     private lateinit var detail: TextView
@@ -74,13 +73,6 @@ class MainActivity : Activity() {
         override fun run() {
             syncClipboard()
             if (foreground) timer.postDelayed(this, 1500)
-        }
-    }
-
-    private val recheck = object : Runnable {
-        override fun run() {
-            updater.check()
-            timer.postDelayed(this, 60_000)
         }
     }
 
@@ -108,21 +100,7 @@ class MainActivity : Activity() {
         live = LiveLink(this)
         saveName = state?.getString("saveName", "").orEmpty()
         configureWeb()
-        when {
-            updater.required() -> showGate()
-            ReleaseConfig.BASE.isEmpty() -> loadUi()
-            else -> {
-                val wordmark = TextView(this).apply {
-                    text = "RemotePC"
-                    gravity = Gravity.CENTER
-                    setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                    setTextColor(ACCENT)
-                    textSize = 26f
-                }
-                root.addView(wordmark)
-                splash = wordmark
-            }
-        }
+        loadUi()
     }
 
     override fun onResume() {
@@ -136,9 +114,6 @@ class MainActivity : Activity() {
         timer.removeCallbacks(clipboardTick)
         timer.postDelayed(clipboardTick, 4500)
         live.active(true)
-        updater.check()
-        timer.removeCallbacks(recheck)
-        timer.postDelayed(recheck, 60_000)
         reportPermissions()
     }
 
@@ -148,7 +123,6 @@ class MainActivity : Activity() {
         clipboard().removePrimaryClipChangedListener(clipboardListener)
         timer.removeCallbacks(clipboardTick)
         live.active(false)
-        timer.removeCallbacks(recheck)
         super.onPause()
     }
 
@@ -175,7 +149,7 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
-        if (updater.required()) return
+        if (updater.required()) { if (!installing) closeUpdate(); return }
         web.evaluateJavascript("typeof rpcBack==='function' && rpcBack()") { result ->
             if (result != "true" && !updater.required()) finish()
         }
@@ -297,9 +271,23 @@ class MainActivity : Activity() {
     }
 
     internal fun finishCheck() {
-        splash?.let(root::removeView)
-        splash = null
-        if (updater.required()) showGate() else loadUi()
+        if (updater.required() && foreground) {
+            showGate()
+            beginInstall()
+        } else if (updater.required()) updater.dismiss()
+    }
+
+    private fun closeUpdate() {
+        if (installing) return
+        updater.dismiss()
+        gate?.let(root::removeView)
+        gate = null
+        web.visibility = View.VISIBLE
+        live.state()
+    }
+
+    internal fun requestGitHubAccess() {
+        if (foreground && !isDestroyed) githubAccess()
     }
 
     private fun loadUi() {
@@ -371,6 +359,9 @@ class MainActivity : Activity() {
         fun githubAccess() = whenUnlocked { this@MainActivity.githubAccess() }
 
         @JavascriptInterface
+        fun checkUpdate() = whenUnlocked { updater.check() }
+
+        @JavascriptInterface
         fun remoteState() = whenUnlocked(live::state)
 
         @JavascriptInterface
@@ -379,7 +370,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun pairDevice(code: String, address: String, role: String) = whenUnlocked {
             clipboardInitialized = false
-            live.pair(code, address, role)
+            if (role == "pc") live.pair(code, address, "pc")
         }
 
         @JavascriptInterface
@@ -677,13 +668,13 @@ class MainActivity : Activity() {
                 setOnClickListener { beginInstall() }
             }
             panel.addView(Button(this).apply {
-                text = "Dostęp do GitHuba"
+                text = "Wróć do aplikacji"
                 setAllCaps(false)
-                setOnClickListener { githubAccess() }
+                setOnClickListener { closeUpdate() }
             })
-            message("Do dalszego korzystania z RemotePC potrzebna jest nowsza wersja aplikacji.")
+            message("Nowa wersja RemotePC jest dostępna.")
         }
-        releaseName.text = "WYMAGANA WERSJA   /   " + updater.versionLabel()
+        releaseName.text = "NOWA WERSJA   /   " + updater.versionLabel()
     }
 
     @Suppress("DEPRECATION")

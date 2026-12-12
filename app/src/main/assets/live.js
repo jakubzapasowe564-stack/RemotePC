@@ -144,12 +144,13 @@ function devicePicker(){
       <strong>${escapeHtml(device.name)}</strong><small>${label} · ${escapeHtml(device.ip)}${assigned?" · wybrano":""}</small>
       </span>${assigned?icon("check",16):icon("more",14)}`,"item device-choice");
   }).join("");
-  sheet("Urządzenia","Wybierz zapisany komputer albo serwer.",
+  sheet("Urządzenia","Wybierz zapisany komputer.",
     entries+primary("setup-pc","Dodaj urządzenie","plus")+
-    action("github-access","Aktualizacje GitHub","secondary")+
+    action("check-update","Sprawdź aktualizację","primary")+
+    action("github-access","Dostęp do GitHub","secondary")+
     action("permissions","Uprawnienia Androida","secondary")+
     (remotePC.paired?action("unpair","Usuń wybrane urządzenie","secondary"):"")+
-    '<small>RemotePC · 2.0.0</small>');
+    '<small>RemotePC · 2.1.0</small>');
 }
 
 function bytes(value){
@@ -295,6 +296,7 @@ function handleServerAction(actionName){
 
 function liveMenu(){devicePicker();}
 function liveDispatch(a){
+  if(a==="check-update"){nativeCall("checkUpdate");return true}
   if(a==="github-access"){nativeCall("githubAccess");return true}
   if(a==="pair"){
     if(pairBusy||code.length!==16)return true;
@@ -304,7 +306,6 @@ function liveDispatch(a){
     return true;
   }
   if(a==="setup-pc"){pairMessage="";pairRole="pc";code="";pairHint="";go("pair");return true}
-  if(a==="pair-pc"||a==="pair-server"){if(!pairBusy){pairRole=a.slice(5);render()}return true}
   if(a.startsWith("use-device-")){closeSheet();Phone.selectDevice?.(a.slice(11));return true}
   if(a==="device"&&remotePC.devices?.length){devicePicker();return true}
   if(!remotePC.paired)return false;

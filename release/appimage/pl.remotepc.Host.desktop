@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RemotePC
+Comment=Sterowanie komputerem z telefonu
+Exec=remotepc-desktop
+Icon=pl.remotepc.Host
+Terminal=false
+Categories=Network;Utility;

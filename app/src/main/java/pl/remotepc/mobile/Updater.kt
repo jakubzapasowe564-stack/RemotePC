@@ -32,7 +32,7 @@ internal class Updater(private val host: MainActivity) {
     private var closed = false
 
     init {
-        if (!required()) prefs.edit().clear().apply()
+        prefs.edit().clear().apply()
     }
 
     fun required(): Boolean = prefs.getLong("code", 0) > installed
@@ -70,7 +70,7 @@ internal class Updater(private val host: MainActivity) {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Cache-Control", "no-cache")
             if (hop == 0) {
-                connection.setRequestProperty("Authorization", "Bearer $token")
+                if (token.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $token")
                 connection.setRequestProperty(
                     "Accept", if (metadata) "application/vnd.github+json" else "application/octet-stream",
                 )
@@ -124,21 +124,22 @@ internal class Updater(private val host: MainActivity) {
                     }
                     host.githubAccessResult(message)
                 }
-                check(report = true)
+                if (token.isNotEmpty()) check()
             } catch (_: Exception) {
                 post { host.githubAccessResult("Nie udało się zapisać dostępu do GitHuba.") }
             }
         }
     }
 
-    fun check() = check(report = false)
+    fun dismiss() { prefs.edit().clear().apply() }
 
-    private fun check(report: Boolean) {
+    fun check() {
+        post { host.githubAccessResult("Sprawdzam aktualizacje…") }
         if (closed || ReleaseConfig.BASE.isEmpty() || !checking.compareAndSet(false, true)) return
         io.execute {
             try {
                 val token = credential.read()
-                if (token.isEmpty()) return@execute
+                
                 val release = readJson("/releases/latest", true, token, 256 * 1024)
                 val manifest = asset(release, MANIFEST).getLong("id")
                 val row = readJson("/releases/assets/$manifest", false, token, 16_384)
@@ -154,7 +155,7 @@ internal class Updater(private val host: MainActivity) {
                 val apk = asset(release, path)
                 if (apk.getLong("size") != size) throw JSONException("Niezgodny rozmiar APK.")
                 if (next <= installed) {
-                    if (report) post { host.githubAccessResult("Połączono z GitHubem. Masz aktualną wersję.") }
+                    post { host.githubAccessResult("Masz najnowszą wersję RemotePC.") }
                     return@execute
                 }
                 if (!closed && next >= prefs.getLong("code", 0)) {
@@ -163,8 +164,11 @@ internal class Updater(private val host: MainActivity) {
                         .putString("hash", hash).putLong("size", size).commit()
                 }
             } catch (error: Exception) {
-                if (error !is IOException && error !is JSONException) throw error
-                if (report) post { host.githubAccessResult("GitHub odrzucił dostęp lub nie ma poprawnego wydania.") }
+                if (error is IOException && credential.read().isEmpty() && error.message in setOf("HTTP 401", "HTTP 403", "HTTP 404")) {
+                    post { host.requestGitHubAccess() }
+                } else {
+                    post { host.githubAccessResult("Nie udało się sprawdzić aktualizacji. Sprawdź internet i dostęp do GitHub.") }
+                }
             } finally {
                 checking.set(false)
                 post(host::finishCheck)
@@ -206,10 +210,6 @@ internal class Updater(private val host: MainActivity) {
                     return@execute
                 }
                 val token = credential.read()
-                if (token.isEmpty()) {
-                    post { host.message("Ustaw dostęp do prywatnego repozytorium GitHub.") }
-                    return@execute
-                }
                 val incoming = File.createTempFile("remotepc-", ".apk", host.cacheDir)
                 temporary = incoming
                 downloadAsset(assetId, token, size, incoming)

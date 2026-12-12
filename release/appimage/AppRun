@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=$(cd -- "$(dirname -- "$0")" && pwd)
+binary="$base/usr/bin/remotepc-desktop"
+if [[ ${1:-} == --self-test ]]; then
+    exec "$binary" --help
+fi
+if (( EUID == 0 )); then
+    echo "Uruchom RemotePC na zwykłym koncie." >&2
+    exit 1
+fi
+image=${APPIMAGE:?Uruchom cały plik AppImage.}
+dest=${XDG_DATA_HOME:-"$HOME/.local/share"}/remotepc
+state=${XDG_STATE_HOME:-"$HOME/.local/state"}/remotepc
+installed="$dest/RemotePC.AppImage"
+if [[ $(realpath -m -- "$image") != $(realpath -m -- "$installed") ]]; then
+    mkdir -p -- "$dest" "$state"
+    # Reopening an old download never overwrites an already installed newer image.
+    if [[ -L "$installed" ]]; then
+        echo "Nieprawidłowe dowiązanie instalacji." >&2; exit 1
+    fi
+    if [[ ! -f "$installed" ]]; then
+        # Stop only the old RemotePC desktop belonging to this installation.
+        "$binary" --stop-installed "$dest"
+        incoming=$(mktemp "$dest/.RemotePC.XXXXXX")
+        trap 'rm -f -- "$incoming"' EXIT
+        install -m 755 -- "$image" "$incoming"
+        mv -T -- "$incoming" "$installed"
+    fi
+    # Keep shortcuts outside the transient AppImage mount.
+    icons=${XDG_DATA_HOME:-"$HOME/.local/share"}/icons/hicolor/scalable/apps
+    mkdir -p -- "$icons"
+    install -m 644 "$base/pl.remotepc.Host.svg" "$icons/pl.remotepc.Host.svg"
+    "$binary" --install-shortcuts "$dest" "$installed"
+    if [[ ${1:-} == --install-only ]]; then exit 0; fi
+    # Do not inherit the first image's runtime variables.
+    exec env -u APPIMAGE -u APPDIR -u ARGV0 "$installed" --appimage-extract-and-run "$@"
+fi
+if [[ ${1:-} == --install-only ]]; then exit 0; fi
+exec "$binary" "$@"
