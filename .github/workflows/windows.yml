@@ -1,6 +1,7 @@
 name: Windows installer
 on:
   push:
+    branches: [main, windows-port]
     paths:
       - 'windows/**'
       - 'linux/host/**'
@@ -11,6 +12,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows:
@@ -23,22 +28,101 @@ jobs:
           rustup default stable-x86_64-pc-windows-msvc
           choco install nasm innosetup -y --no-progress
           "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            windows/desktop -> target
+            linux/wire -> target
+          cache-on-failure: true
       - name: Transport and Windows tests
+        shell: pwsh
         run: |
           cargo test --manifest-path linux/wire/Cargo.toml
-          cargo test --manifest-path windows/desktop/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release --manifest-path windows/desktop/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile
         run: cargo build --release --manifest-path windows/desktop/Cargo.toml
       - name: Package
         shell: pwsh
         run: |
-          $version = (Get-Content release/version.txt).Trim()
+          $version = (Get-Content windows/version.txt).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
+          python release/windows/icon.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" release/windows/RemotePC.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path dist/RemotePC.exe)) { throw "Installer missing" }
-          Get-FileHash dist/RemotePC.exe -Algorithm SHA256
+          $exe = Get-Item dist/RemotePC.exe
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{ tag = "windows-v$version"; version = $version; windows_path = "RemotePC.exe"; size_bytes = $exe.Length; sha256 = $hash } |
+            ConvertTo-Json | Set-Content -Encoding utf8NoBOM dist/remotepc-windows.json
+      - name: Smoke test installed EXE
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP "RemotePC-Test"
+          $installer = Start-Process -FilePath (Resolve-Path dist/RemotePC.exe) -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=`"$destination`"") -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer exit $($installer.ExitCode)" }
+          $app = Join-Path $destination "remotepc-windows.exe"
+          if (!(Test-Path $app)) { throw "Installed executable missing" }
+          $compiledHash = (Get-FileHash windows/desktop/target/release/remotepc-windows.exe).Hash
+          if ((Get-FileHash $app).Hash -ne $compiledHash) { throw "Installed executable differs" }
+          $test = Start-Process -FilePath $app -ArgumentList '--self-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw "Installed app failed TLS test" }
+          $uninstall = Start-Process -FilePath (Join-Path $destination 'unins000.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: RemotePC-Windows
-          path: dist/RemotePC.exe
+          path: |
+            dist/RemotePC.exe
+            dist/remotepc-windows.json
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Cargo-lock
+          path: windows/desktop/Cargo.lock
+          if-no-files-found: error
+
+  linux-compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --manifest-path linux/wire/Cargo.toml
+      - run: cargo test --locked --manifest-path linux/host/Cargo.toml
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [windows, linux-compatibility]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: RemotePC-Windows
+          path: dist
+      - name: Publish verified Windows installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < windows/version.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="windows-v$version"
+          jq -e --arg tag "$tag" --arg v "$version" '.tag == $tag and .version == $v and .windows_path == "RemotePC.exe" and (.sha256 | test("^[0-9a-f]{64}$"))' dist/remotepc-windows.json >/dev/null
+          [[ $(stat -c %s dist/RemotePC.exe) == "$(jq -r .size_bytes dist/remotepc-windows.json)" ]]
+          printf '%s  %s\n' "$(jq -r .sha256 dist/remotepc-windows.json)" dist/RemotePC.exe | sha256sum --check
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Windows release already exists; refusing to overwrite versioned files."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
+            --title "RemotePC $version — Windows" --notes-file release/windows/notes.md \
+            dist/RemotePC.exe dist/remotepc-windows.json
+          curl --disable --fail --location --retry 5 --proto '=https' --proto-redir '=https' \
+            "https://github.com/$GH_REPO/releases/download/$tag/RemotePC.exe" --output /tmp/RemotePC.exe
+          cmp dist/RemotePC.exe /tmp/RemotePC.exe
+          gh release view "$tag" --json url --jq .url

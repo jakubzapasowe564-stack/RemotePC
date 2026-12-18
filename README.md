@@ -1,21 +1,22 @@
 # RemotePC
 
-Telefon z Androidem jako gładzik, klawiatura i menedżer plików dla komputera z Linuksem. Urządzenia łączą się przez lokalną sieć IPv4 lub prywatny VPN, np. Tailscale.
+Telefon z Androidem jako gładzik, klawiatura i menedżer plików dla komputera z Windows lub Linuksem. Urządzenia łączą się przez lokalną sieć IPv4 lub prywatny VPN, np. Tailscale.
 
-**[Pobierz RemotePC na telefon i komputer](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)**
+**[Pobierz RemotePC na Windows](https://github.com/jakubzapasowe564-stack/RemotePC/releases/download/windows-v2.2.0/RemotePC.exe)** · **[Android i Linux](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)**
 
 | Urządzenie | Wymagania | Plik z wydania |
 | --- | --- | --- |
 | Telefon | Android 8 lub nowszy | `RemotePC-<wersja>.apk` |
+| Komputer | Windows 10/11 x64 | `RemotePC.exe` |
 | Komputer | Linux x86_64, środowisko docelowe Fedora KDE z Waylandem | `RemotePC-<wersja>-x86_64.AppImage` |
 
 ## Pierwsze połączenie
 
-1. **Na PC** nadaj pobranemu AppImage uprawnienie do wykonywania i otwórz plik. RemotePC zainstaluje się na koncie użytkownika i doda skrót do menu aplikacji.
+1. **Windows:** uruchom pobrany instalator `RemotePC.exe`. **Linux:** nadaj AppImage uprawnienie do wykonywania i otwórz plik. Aplikacja instaluje się na koncie użytkownika.
 2. **Na telefonie** zainstaluj APK, otwórz parowanie i wpisz 16-znakowy kod z okna RemotePC na komputerze. Kod działa przez 10 minut lub do pierwszego użycia.
-3. **Aby sterować kursorem**, na PC wybierz **Włącz mysz i klawiaturę** i zaakceptuj prośbę KDE o dostęp.
+3. **Aby sterować kursorem**, na PC wybierz **Włącz mysz i klawiaturę** (w KDE zaakceptuj też prośbę o dostęp).
 
-Jeśli telefon nie wykrywa PC, wpisz ręcznie jego adres IPv4. W oknie programu na PC możesz udostępnić port 47441 (TCP i UDP) lokalnej podsieci. Po zamknięciu okna RemotePC nadal działa w zasobniku. Tam możesz zakończyć program.
+Jeśli telefon nie wykrywa PC, wpisz ręcznie jego adres IPv4. Zezwól na port 47441 (TCP i UDP) wyłącznie w zaufanej sieci prywatnej. Po zamknięciu okna RemotePC nadal działa w zasobniku. Tam możesz zakończyć program.
 
 ## Co możesz zrobić z telefonu
 
@@ -26,7 +27,7 @@ Jeśli telefon nie wykrywa PC, wpisz ręcznie jego adres IPv4. W oknie programu 
 
 ## Aktualizacje
 
-Wybierz **Sprawdź aktualizację** w aplikacji na urządzeniu, które chcesz zaktualizować. Od 2.1.1 pakiety są pobierane z publicznych wydań GitHuba bez konta i tokenu. PC sprawdza sumę pakietu i uruchamia nową wersję. Na Androidzie potwierdź instalację podpisanego APK. Parowanie jest zachowywane.
+Wybierz **Sprawdź aktualizację** w aplikacji na urządzeniu, które chcesz zaktualizować. Od 2.1.1 pakiety są pobierane z publicznych wydań GitHuba bez konta i tokenu. PC sprawdza sumę pakietu. Windows pobiera własne wydania i prosi o potwierdzenie uruchomienia instalatora. Na Androidzie potwierdź instalację podpisanego APK. Parowanie jest zachowywane.
 
 <details>
 <summary>Fedora, uruchamianie bez FUSE i przejście z wersji 2.1.0</summary>
@@ -45,6 +46,6 @@ Przy przejściu z 2.1.0 pobierz oba nowe pakiety ręcznie. Na PC zakończ Remote
 
 ## Projekt
 
-Android korzysta z Kotlina i lokalnego interfejsu WebView. Aplikacja linuksowa jest napisana w Ruście. Każde wydanie ma własny, krótki opis zmian.
+Android korzysta z Kotlina i lokalnego interfejsu WebView. Aplikacje Windows i Linux są napisane w Ruście i korzystają ze wspólnego transportu TLS. Każde wydanie ma własny, krótki opis zmian.
 
-[Budowanie i wydawanie](release/README.md) · [Historia wydań](https://github.com/jakubzapasowe564-stack/RemotePC/releases)
+[Budowanie i wydawanie Android/Linux](release/README.md) · [Windows](release/windows/README.md) · [Historia wydań](https://github.com/jakubzapasowe564-stack/RemotePC/releases)
