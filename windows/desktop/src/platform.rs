@@ -116,7 +116,7 @@ pub fn shortcut_catalog() -> Vec<(String, String, PathBuf)> {
                 if !seen.insert(name.to_lowercase()) { continue; }
                 let digest = openssl::sha::sha256(path.to_string_lossy().as_bytes());
                 let id = format!("win{}", digest[..12].iter().map(|b| format!("{b:02x}")).collect::<String>());
-                entries.push((id, name.chars().take(100).collect(), path));
+                entries.push((id, name.chars().take(100).collect::<String>(), path));
                 if entries.len() >= 180 { break; }
             }
         }
