@@ -1,0 +1,92 @@
+name: Publish verified RemotePC 2.2.1
+on:
+  push:
+    branches: [signing-tools-windows]
+    paths: ['.github/workflows/publish-2.2.1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-2.2.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: a2577d18776656ea6dc691010d94650380d4fedb
+      SIGNED_BLOB: fb9dbe6b9c19db6fda6637d7d2f0fec4ad829c17
+      SIGNED_HASH: b6b8a1d8dae106b78b94b8136fe76e92a80cba84a7ec2722f78ac420bcf05aeb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - name: Fetch and verify all signed and tested release packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v2.2.1
+          mkdir -p dist unsigned previous
+          [[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == v2.2.0 ]]
+          [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]
+          [[ $(gh release view "$tag" --json targetCommitish --jq .targetCommitish) == "$SOURCE_SHA" ]]
+          for run in 50393252746 50393252611 50393252561; do
+            [[ $(gh run view "$run" --json headSha --jq .headSha) == "$SOURCE_SHA" ]]
+            [[ $(gh run view "$run" --json conclusion --jq .conclusion) == success ]]
+          done
+          gh run download 50393252746 -n RemotePC-v2.2.1-do-podpisania -D unsigned
+          gh run download 50393252746 -n RemotePC-v2.2.1-Linux -D dist
+          gh run download 50393252561 -n RemotePC-Windows -D dist
+          gh api "repos/$GH_REPO/git/blobs/$SIGNED_BLOB" --jq .content | base64 --decode > dist/RemotePC-2.2.1.apk
+          printf '%s  %s\n' "$SIGNED_HASH" dist/RemotePC-2.2.1.apk | sha256sum --check
+          echo 'e4138d02fcbd044f4eceab336d6712fd5db03a530ea0127255248a51f64a3376  dist/RemotePC-2.2.1-x86_64.AppImage' | sha256sum --check
+          echo '24221f06d3e91090ade33b23256932e91b2a834068cc01faec04fea4e6cf9c3b  dist/RemotePC.exe' | sha256sum --check
+          gh release download v2.1.1 -p RemotePC-2.1.1.apk -D previous
+          echo 'ea1d83a2344df0f75e9431808b50c9d84920a20578701674b16a28699fac1b09  previous/RemotePC-2.1.1.apk' | sha256sum --check
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          build_tools=$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -1 | xargs dirname)
+          [[ -x "$build_tools/apksigner" && -x "$build_tools/aapt" && -x "$build_tools/zipalign" ]]
+          digest() {
+            "$build_tools/apksigner" verify --print-certs "$1" | sed -nE 's/^(Signer #1|V[0-9.]+ Signer):? certificate SHA-256 digest: ([0-9a-f]{64})$/\2/p' | sort -u
+          }
+          cert=$(digest dist/RemotePC-2.2.1.apk)
+          previous_cert=$(digest previous/RemotePC-2.1.1.apk)
+          [[ "$cert" =~ ^[0-9a-f]{64}$ && "$cert" == "$previous_cert" ]]
+          "$build_tools/zipalign" -c 4 dist/RemotePC-2.2.1.apk
+          "$build_tools/aapt" dump badging dist/RemotePC-2.2.1.apk | grep -F "package: name='pl.remotepc.mobile' versionCode='17' versionName='2.2.1'"
+          python3 - <<'PY'
+          import hashlib, json, zipfile, re
+          from pathlib import Path
+          def contents(path):
+              with zipfile.ZipFile(path) as apk:
+                  assert len(apk.namelist()) == len(set(apk.namelist()))
+                  return {name: hashlib.sha256(apk.read(name)).hexdigest() for name in apk.namelist()
+                          if not re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))", name, re.I)}
+          assert contents("unsigned/app-release-unsigned.apk") == contents("dist/RemotePC-2.2.1.apk")
+          root = Path("dist")
+          exe = (root / "RemotePC.exe").read_bytes()
+          meta = json.loads((root / "remotepc-windows.json").read_text())
+          assert meta["tag"] == "v2.2.1" and meta["version"] == "2.2.1" and meta["windows_path"] == "RemotePC.exe"
+          assert exe.startswith(b"MZ") and len(exe) == meta["size_bytes"] and hashlib.sha256(exe).hexdigest() == meta["sha256"]
+          PY
+          python3 release/package.py dist/RemotePC-2.2.1.apk dist/RemotePC-2.2.1-x86_64.AppImage dist
+          existing=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          for file in RemotePC-2.2.1.apk RemotePC-2.2.1-x86_64.AppImage RemotePC.exe remotepc-release.json remotepc-windows.json; do
+            if grep -Fxq "$file" <<< "$existing"; then
+              mkdir -p existing
+              gh release download "$tag" -p "$file" -D existing
+              cmp "dist/$file" "existing/$file"
+            else
+              gh release upload "$tag" "dist/$file"
+            fi
+          done
+          [[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == v2.2.0 ]]
+          gh release edit "$tag" --draft=false --latest
+          [[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == "$tag" ]]
+          for file in RemotePC-2.2.1.apk RemotePC-2.2.1-x86_64.AppImage RemotePC.exe remotepc-release.json remotepc-windows.json; do
+            curl --disable -fsSL --retry 5 --proto '=https' --proto-redir '=https' "https://github.com/$GH_REPO/releases/latest/download/$file" -o "/tmp/$file"
+            cmp "dist/$file" "/tmp/$file"
+          done
+          gh release view "$tag" --json url --jq .url
