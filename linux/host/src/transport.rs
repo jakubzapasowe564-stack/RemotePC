@@ -2,7 +2,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     net::{SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -11,6 +10,11 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
 use anyhow::{anyhow, bail, Context, Result};
 use openssl::{
@@ -24,7 +28,7 @@ use openssl::{
     rand::rand_bytes,
     sha::sha256,
     sign::Signer,
-    ssl::{SslAcceptor, SslFiletype, SslMethod, SslVersion},
+    ssl::{SslAcceptor, SslMethod, SslVersion},
     x509::{X509NameBuilder, X509},
 };
 use remotepc_wire::{
@@ -152,7 +156,8 @@ impl<C: Commands> Host<C> {
         let mut tls = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls_server())?;
         tls.set_min_proto_version(Some(SslVersion::TLS1_2))?;
         tls.set_certificate(&cert)?;
-        tls.set_private_key_file(&key, SslFiletype::PEM)?;
+        let private_key = PKey::private_key_from_pem(&fs::read(&key)?)?;
+        tls.set_private_key(&private_key)?;
         tls.check_private_key()?;
         let folders = if role == Role::Pc {
             match fs::read(state.join("folders.json")) {
@@ -354,6 +359,8 @@ impl<C: Commands> Host<C> {
                 let name = entry.file_name().into_string().ok()?;
                 valid_filename(&name).ok()?;
                 let metadata = fs::symlink_metadata(entry.path()).ok()?;
+                #[cfg(windows)]
+                if metadata.file_attributes() & 0x400 != 0 { return None; }
                 (metadata.is_file() && metadata.len() <= MAX_FILE).then_some(name)
             })
             .collect();
@@ -366,12 +373,17 @@ impl<C: Commands> Host<C> {
 
     fn get(&self, req: &Value, conn: &mut impl Write) -> Result<()> {
         let name = requested_name(req)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(self.folder(Folder::Offer).join(name))
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        #[cfg(windows)]
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+        let mut file = options.open(self.folder(Folder::Offer).join(name))
             .context("Plik jest niedostępny.")?;
         let metadata = file.metadata()?;
+        #[cfg(windows)]
+        if metadata.file_attributes() & 0x400 != 0 { bail!("Punkt ponownej analizy jest niedostępny."); }
         if !metadata.is_file() || metadata.len() > MAX_FILE {
             bail!("Plik przekracza limit 5 GB lub jest niedostępny.");
         }
@@ -403,6 +415,7 @@ impl<C: Commands> Host<C> {
 
     pub fn listen(self: &Arc<Self>, address: SocketAddrV4) -> Result<SocketAddrV4> {
         let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+        #[cfg(unix)]
         socket.set_reuse_address(true)?;
         socket.bind(&address.into())?;
         socket.listen(64)?;
@@ -503,6 +516,15 @@ fn valid_filename(name: &str) -> Result<&str> {
     {
         bail!("Nieprawidłowa nazwa pliku.");
     }
+    #[cfg(windows)]
+    {
+        let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+        let reserved = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
+            || ["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(*prefix).is_some_and(|suffix| matches!(suffix, "0"|"1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³")));
+        if reserved || name.ends_with([' ', '.']) || name.contains([':', '<', '>', '"', '|', '?', '*']) {
+            bail!("Nieprawidłowa nazwa pliku Windows.");
+        }
+    }
     Ok(name)
 }
 
@@ -526,6 +548,7 @@ fn publish_file(folder: &Path, mut temporary: NamedTempFile, name: &str) -> Resu
             Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                 temporary = error.file
             }
+            #[cfg(unix)]
             Err(error)
                 if matches!(
                     error.error.raw_os_error(),
