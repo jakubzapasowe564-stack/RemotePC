@@ -1,0 +1,44 @@
+name: Local Android signing tools (Windows)
+on:
+  push:
+    branches: [signing-tools-windows]
+    paths: ['.github/workflows/signing-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Package official JDK and Android SDK tools
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force bundle | Out-Null
+          & "$env:JAVA_HOME\bin\jlink.exe" --add-modules java.base,java.xml,java.logging,java.naming,java.management,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.unsupported --strip-debug --no-header-files --no-man-pages --compress=2 --output bundle/java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sdk = Join-Path $env:ANDROID_HOME 'build-tools'
+          $tools = Get-ChildItem -LiteralPath $sdk -Directory | Where-Object { (Test-Path (Join-Path $_.FullName 'lib/apksigner.jar')) -and (Test-Path (Join-Path $_.FullName 'zipalign.exe')) } | Sort-Object Name -Descending | Select-Object -First 1
+          if (!$tools) { throw 'Android build tools not found' }
+          New-Item -ItemType Directory -Force bundle/sdk | Out-Null
+          Copy-Item (Join-Path $tools.FullName 'lib/apksigner.jar') bundle/sdk/apksigner.jar
+          Copy-Item (Join-Path $tools.FullName 'zipalign.exe') bundle/sdk
+          Copy-Item (Join-Path $tools.FullName 'aapt.exe') bundle/sdk
+          Get-ChildItem -Path $tools.FullName -Filter '*.dll' | Copy-Item -Destination bundle/sdk
+          & bundle/java/bin/java.exe -jar bundle/sdk/apksigner.jar version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release download v2.1.1 -p RemotePC-2.1.1.apk -D bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash bundle/RemotePC-2.1.1.apk -Algorithm SHA256).Hash -ne 'EA1D83A2344DF0F75E9431808B50C9D84920A20578701674B16A28699FAC1B09') { throw 'Previous signed APK mismatch' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Android-signing-tools
+          path: bundle/
+          if-no-files-found: error
