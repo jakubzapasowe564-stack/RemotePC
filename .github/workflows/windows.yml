@@ -1,0 +1,44 @@
+name: Windows installer
+on:
+  push:
+    paths:
+      - 'windows/**'
+      - 'linux/host/**'
+      - 'linux/wire/**'
+      - 'release/windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        shell: pwsh
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          choco install nasm innosetup -y --no-progress
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - name: Transport and Windows tests
+        run: |
+          cargo test --manifest-path linux/wire/Cargo.toml
+          cargo test --manifest-path windows/desktop/Cargo.toml
+      - name: Compile
+        run: cargo build --release --manifest-path windows/desktop/Cargo.toml
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = (Get-Content release/version.txt).Trim()
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" release/windows/RemotePC.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path dist/RemotePC.exe)) { throw "Installer missing" }
+          Get-FileHash dist/RemotePC.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RemotePC-Windows
+          path: dist/RemotePC.exe
+          if-no-files-found: error
