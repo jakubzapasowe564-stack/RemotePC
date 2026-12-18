@@ -1,11 +1,18 @@
 name: Windows installer
 on:
   push:
-    branches: [main, windows-port]
+    branches: [main]
     paths:
       - 'windows/**'
       - 'app/build.gradle'
       - 'release/version.txt'
+      - 'linux/host/**'
+      - 'linux/wire/**'
+      - 'release/windows/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
       - 'linux/host/**'
       - 'linux/wire/**'
       - 'release/windows/**'

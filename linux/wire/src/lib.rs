@@ -1,4 +1,4 @@
-//! Wire conventions shared by both RemotePC Linux roles.
+//! Wire conventions shared by RemotePC Linux, Windows and Android peers.
 
 use std::{
     io::{self, Read, Write},
@@ -35,18 +35,34 @@ pub fn discovery_nonce(packet: &[u8]) -> Option<&str> {
 
 /// Reads a length-prefixed JSON payload. JSON decoding belongs to the caller.
 pub fn read_frame(reader: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut payload = Vec::new();
+    read_frame_into(reader, &mut payload)?;
+    Ok(payload)
+}
+
+/// Reuse the receive buffer across requests on a persistent connection.
+pub fn read_frame_into(reader: &mut impl Read, payload: &mut Vec<u8>) -> io::Result<()> {
     let size = read_size(reader)? as usize;
     validate_frame_size(size)?;
-    let mut payload = vec![0; size];
-    reader.read_exact(&mut payload)?;
-    Ok(payload)
+    payload.resize(size, 0);
+    reader.read_exact(payload)?;
+    Ok(())
 }
 
 /// Writes and flushes a length-prefixed JSON payload.
 pub fn write_frame(writer: &mut impl Write, payload: &[u8]) -> io::Result<()> {
     validate_frame_size(payload.len())?;
-    writer.write_all(&(payload.len() as u32).to_be_bytes())?;
-    writer.write_all(payload)?;
+    let header = (payload.len() as u32).to_be_bytes();
+    // Common input/status messages fit in a single TLS write; large frames do not need a copy.
+    if payload.len() <= 4092 {
+        let mut frame = [0u8; 4096];
+        frame[..4].copy_from_slice(&header);
+        frame[4..4 + payload.len()].copy_from_slice(payload);
+        writer.write_all(&frame[..4 + payload.len()])?;
+    } else {
+        writer.write_all(&header)?;
+        writer.write_all(payload)?;
+    }
     writer.flush()
 }
 
@@ -55,12 +71,14 @@ pub fn copy_file(reader: &mut impl Read, writer: &mut impl Write, size: u64) -> 
     if size > MAX_FILE {
         return Err(invalid_data("Limit transferu to 5 GB."));
     }
-    copy_exact(reader, writer, size)
+    let mut buffer = vec![0; MAX_BLOCK as usize];
+    copy_exact(reader, writer, size, &mut buffer)
 }
 
 /// Copies a putStream body. Each chunk has a big-endian size and zero ends the file.
 pub fn copy_chunked(reader: &mut impl Read, writer: &mut impl Write) -> io::Result<u64> {
     let mut total = 0;
+    let mut buffer = vec![0; MAX_BLOCK as usize];
     loop {
         let size = read_size(reader)?;
         if size == 0 {
@@ -70,7 +88,7 @@ pub fn copy_chunked(reader: &mut impl Read, writer: &mut impl Write) -> io::Resu
         if size > MAX_BLOCK || total > MAX_FILE {
             return Err(invalid_data("Limit transferu to 5 GB."));
         }
-        copy_exact(reader, writer, u64::from(size))?;
+        copy_exact(reader, writer, u64::from(size), &mut buffer)?;
     }
 }
 
@@ -87,12 +105,18 @@ fn validate_frame_size(size: usize) -> io::Result<()> {
     Ok(())
 }
 
-fn copy_exact(reader: &mut impl Read, writer: &mut impl Write, size: u64) -> io::Result<()> {
-    if io::copy(&mut reader.take(size), writer)? != size {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "Transfer przerwany.",
-        ));
+fn copy_exact(reader: &mut impl Read, writer: &mut impl Write, mut size: u64, buffer: &mut [u8]) -> io::Result<()> {
+    while size > 0 {
+        let wanted = size.min(buffer.len() as u64) as usize;
+        let count = match reader.read(&mut buffer[..wanted]) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if count == 0 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Transfer przerwany."));
+        }
+        writer.write_all(&buffer[..count])?;
+        size -= count as u64;
     }
     Ok(())
 }
@@ -113,6 +137,31 @@ mod tests {
         assert_eq!(frame.as_slice(), expected);
         let mut source = expected.as_slice();
         assert_eq!(read_frame(&mut source).unwrap(), br#"{"op":"status"}"#);
+    }
+
+    #[test]
+    fn small_frame_is_one_write_and_buffers_are_reusable() {
+        #[derive(Default)]
+        struct Writer { bytes: Vec<u8>, writes: usize }
+        impl Write for Writer {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                self.writes += 1;
+                self.bytes.extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        }
+        let mut output = Writer::default();
+        write_frame(&mut output, b"{\"op\":\"status\"}").unwrap();
+        assert_eq!(output.writes, 1);
+        write_frame(&mut output, b"{}").unwrap();
+        let mut input = output.bytes.as_slice();
+        let mut buffer = Vec::new();
+        read_frame_into(&mut input, &mut buffer).unwrap();
+        let capacity = buffer.capacity();
+        read_frame_into(&mut input, &mut buffer).unwrap();
+        assert_eq!(buffer, b"{}");
+        assert_eq!(buffer.capacity(), capacity);
     }
 
     #[test]

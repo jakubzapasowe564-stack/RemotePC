@@ -1,12 +1,10 @@
 use std::{
+    collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    net::{SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket},
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Mutex,
-    },
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -28,11 +26,11 @@ use openssl::{
     rand::rand_bytes,
     sha::sha256,
     sign::Signer,
-    ssl::{SslAcceptor, SslMethod, SslVersion},
+    ssl::{SslAcceptor, SslMethod, SslOptions, SslVersion},
     x509::{X509NameBuilder, X509},
 };
 use remotepc_wire::{
-    copy_chunked, copy_file, discovery_nonce, permitted, read_frame, write_frame, MAX_FILE,
+    copy_chunked, copy_file, discovery_nonce, permitted, read_frame_into, write_frame, MAX_FILE,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -43,6 +41,7 @@ use crate::linux;
 
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_SESSIONS: usize = 20;
+const MAX_SESSIONS_PER_PEER: usize = 6;
 const AUTH_ERROR: &str = "Brak zgody na połączenie. Sprawdź parowanie.";
 
 pub trait Commands: Send + Sync + 'static {
@@ -155,6 +154,7 @@ impl<C: Commands> Host<C> {
         let pin = hex(&sha256(&cert.to_der()?));
         let mut tls = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls_server())?;
         tls.set_min_proto_version(Some(SslVersion::TLS1_2))?;
+        tls.set_options(SslOptions::NO_RENEGOTIATION | SslOptions::NO_COMPRESSION);
         tls.set_certificate(&cert)?;
         let private_key = PKey::private_key_from_pem(&fs::read(&key)?)?;
         tls.set_private_key(&private_key)?;
@@ -439,14 +439,11 @@ impl<C: Commands> Host<C> {
             })?;
         let host = Arc::clone(self);
         thread::Builder::new().name("rpc-listener".into()).spawn(move || {
-            let active = Arc::new(AtomicUsize::new(0));
+            let active = Arc::new(Mutex::new(SessionBudget::default()));
             for conn in tcp.incoming().flatten() {
-                let allowed = matches!(conn.peer_addr(), Ok(SocketAddr::V4(addr)) if permitted(*addr.ip()));
-                if !allowed || active.load(Ordering::Acquire) >= MAX_SESSIONS {
-                    continue;
-                }
-                active.fetch_add(1, Ordering::AcqRel);
-                let slot = Slot(Arc::clone(&active));
+                let Ok(SocketAddr::V4(peer)) = conn.peer_addr() else { continue; };
+                if !permitted(*peer.ip()) { continue; }
+                let Some(slot) = Slot::acquire(&active, *peer.ip()) else { continue; };
                 let host = Arc::clone(&host);
                 let _ = thread::Builder::new().name("rpc-client".into()).spawn(move || {
                     let _slot = slot;
@@ -458,6 +455,7 @@ impl<C: Commands> Host<C> {
     }
 
     fn handle(&self, conn: TcpStream) -> Result<()> {
+        conn.set_nodelay(true)?;
         conn.set_read_timeout(Some(Duration::from_secs(8)))?;
         conn.set_write_timeout(Some(Duration::from_secs(8)))?;
         let mut conn = self.tls.accept(conn).map_err(|error| anyhow!("{error}"))?;
@@ -465,9 +463,10 @@ impl<C: Commands> Host<C> {
             .set_read_timeout(Some(Duration::from_secs(25)))?;
         conn.get_ref()
             .set_write_timeout(Some(Duration::from_secs(25)))?;
+        let mut frame = Vec::new();
         loop {
-            let result = match read_frame(&mut conn) {
-                Ok(frame) => serde_json::from_slice::<Map<String, Value>>(&frame)
+            let result = match read_frame_into(&mut conn, &mut frame) {
+                Ok(()) => serde_json::from_slice::<Map<String, Value>>(&frame)
                     .context("Nieprawidłowe żądanie.")
                     .and_then(|request| self.request(Value::Object(request), &mut conn)),
                 Err(error) if error.kind() == io::ErrorKind::InvalidData => Err(error.into()),
@@ -481,11 +480,99 @@ impl<C: Commands> Host<C> {
     }
 }
 
-struct Slot(Arc<AtomicUsize>);
+#[derive(Default)]
+struct SessionBudget {
+    total: usize,
+    peers: HashMap<Ipv4Addr, usize>,
+}
+
+struct Slot {
+    budget: Arc<Mutex<SessionBudget>>,
+    peer: Ipv4Addr,
+}
+
+impl Slot {
+    fn acquire(budget: &Arc<Mutex<SessionBudget>>, peer: Ipv4Addr) -> Option<Self> {
+        let mut data = budget.lock().ok()?;
+        if data.total >= MAX_SESSIONS || data.peers.get(&peer).copied().unwrap_or(0) >= MAX_SESSIONS_PER_PEER {
+            return None;
+        }
+        data.total += 1;
+        *data.peers.entry(peer).or_default() += 1;
+        Some(Self { budget: Arc::clone(budget), peer })
+    }
+}
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        if let Ok(mut data) = self.budget.lock() {
+            data.total -= 1;
+            if let Some(count) = data.peers.get_mut(&self.peer) {
+                *count -= 1;
+                if *count == 0 { data.peers.remove(&self.peer); }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    struct TestCommands;
+    impl Commands for TestCommands {
+        fn command(&self, _: &str, _: &Value) -> Result<Value> { Ok(json!({})) }
+    }
+
+    #[test]
+    fn pinned_tls_reconnect_revocation_and_multiple_frames() {
+        use openssl::ssl::SslConnector;
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let host = Arc::new(Host::new(state.clone(), root.path().join("shared"), Role::Pc, TestCommands).unwrap());
+        let addr = host.listen(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let cert = X509::from_pem(&fs::read(state.join("host.crt")).unwrap()).unwrap();
+        let connect = |trusted: bool| {
+            let mut connector = SslConnector::builder(SslMethod::tls_client()).unwrap();
+            connector.set_min_proto_version(Some(SslVersion::TLS1_2)).unwrap();
+            if trusted { connector.cert_store_mut().add_cert(cert.clone()).unwrap(); }
+            let stream = TcpStream::connect_timeout(&addr.into(), Duration::from_secs(3)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            stream.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+            connector.build().connect("RemotePC", stream)
+        };
+        assert!(connect(false).is_err());
+        let mut conn = connect(true).unwrap();
+        let token = "ab".repeat(32);
+        let request = |conn: &mut openssl::ssl::SslStream<TcpStream>, row: Value| {
+            write_frame(conn, &serde_json::to_vec(&row).unwrap()).unwrap();
+            serde_json::from_slice::<Value>(&remotepc_wire::read_frame(conn).unwrap()).unwrap()
+        };
+        let code = host.new_code().unwrap();
+        assert_eq!(request(&mut conn, json!({"op":"pair","token":token,"code":code}))["ok"], true);
+        for _ in 0..32 {
+            assert_eq!(request(&mut conn, json!({"op":"status","token":token}))["ok"], true);
+        }
+        drop(conn);
+        let mut reconnected = connect(true).unwrap();
+        assert_eq!(request(&mut reconnected, json!({"op":"status","token":token}))["ok"], true);
+        host.revoke().unwrap();
+        assert_eq!(request(&mut reconnected, json!({"op":"status","token":token}))["ok"], false);
+    }
+
+    #[test]
+    fn per_peer_and_global_limits_release_slots() {
+        let budget = Arc::new(Mutex::new(SessionBudget::default()));
+        let peer = Ipv4Addr::LOCALHOST;
+        let first = (0..MAX_SESSIONS_PER_PEER).map(|_| Slot::acquire(&budget, peer).unwrap()).collect::<Vec<_>>();
+        assert!(Slot::acquire(&budget, peer).is_none());
+        let others = (0..MAX_SESSIONS-MAX_SESSIONS_PER_PEER).map(|n| Slot::acquire(&budget, Ipv4Addr::new(10,0,0,n as u8 + 1)).unwrap()).collect::<Vec<_>>();
+        assert!(Slot::acquire(&budget, Ipv4Addr::new(10,1,1,1)).is_none());
+        drop(first);
+        assert!(Slot::acquire(&budget, peer).is_some());
+        drop(others);
+        let state = budget.lock().unwrap();
+        assert_eq!(state.total, 0);
+        assert!(state.peers.is_empty());
     }
 }
 

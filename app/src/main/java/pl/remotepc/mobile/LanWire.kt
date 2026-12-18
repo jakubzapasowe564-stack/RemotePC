@@ -48,11 +48,8 @@ internal class LanWire @Throws(Exception::class) constructor(
         this(ip, pin, PORT, connectTimeout, readTimeout)
 
     init {
-        if (ip == null || !numericAddress.matches(ip) || !local(InetAddress.getByName(ip)) ||
-            !fingerprint.matches(pin)
-        ) {
-            throw IOException("Nieprawidłowa tożsamość PC.")
-        }
+        val address = parseLocalAddress(ip) ?: throw IOException("Nieprawidłowy lokalny adres PC.")
+        if (!fingerprint.matches(pin) || port !in 1..65535) throw IOException("Nieprawidłowa tożsamość PC.")
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 
@@ -78,12 +75,16 @@ internal class LanWire @Throws(Exception::class) constructor(
         context.init(null, arrayOf(trust), randomSource)
         socket = context.socketFactory.createSocket() as SSLSocket
         try {
-            socket.connect(InetSocketAddress(ip, port), connectTimeout)
             socket.tcpNoDelay = true
+            socket.keepAlive = true
+            socket.enabledProtocols = socket.supportedProtocols.filter {
+                it == "TLSv1.2" || it == "TLSv1.3"
+            }.toTypedArray()
+            socket.connect(InetSocketAddress(address, port), connectTimeout)
             socket.soTimeout = readTimeout
             socket.startHandshake()
-            `in` = DataInputStream(BufferedInputStream(socket.getInputStream()))
-            out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+            `in` = DataInputStream(BufferedInputStream(socket.getInputStream(), BUFFER_SIZE))
+            out = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE))
         } catch (error: Exception) {
             close()
             throw error
@@ -133,8 +134,15 @@ internal class LanWire @Throws(Exception::class) constructor(
         const val MAX_FILE = 5_000_000_000L
         private val randomSource = SecureRandom()
         private val fingerprint = Regex("[a-f0-9]{64}")
-        private val numericAddress = Regex("[0-9.]+")
         private val dottedIpv4 = Regex("[0-9]{1,3}([.][0-9]{1,3}){3}")
+        private const val BUFFER_SIZE = 65_536
+
+        internal fun parseLocalAddress(input: String?): InetAddress? {
+            if (input == null || !dottedIpv4.matches(input)) return null
+            val octets = input.split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
+            val address = InetAddress.getByAddress(octets.map { it.toByte() }.toByteArray())
+            return address.takeIf(::local)
+        }
 
         @JvmStatic
         fun hex(bytes: ByteArray): String {
@@ -214,9 +222,7 @@ internal class LanWire @Throws(Exception::class) constructor(
         private fun discoveryAddresses(hint: String): Set<InetAddress> {
             val destinations = linkedSetOf<InetAddress>()
             if (hint.isNotEmpty()) {
-                if (!dottedIpv4.matches(hint)) throw IOException("Podaj lokalny adres IPv4 komputera.")
-                val manual = InetAddress.getByName(hint)
-                if (!local(manual)) throw IOException("Potrzebny jest adres w sieci lokalnej.")
+                val manual = parseLocalAddress(hint) ?: throw IOException("Podaj lokalny adres IPv4 komputera.")
                 destinations.add(manual)
             }
             for (network in NetworkInterface.getNetworkInterfaces()?.asSequence().orEmpty()) {
@@ -234,13 +240,20 @@ internal class LanWire @Throws(Exception::class) constructor(
         @Throws(IOException::class)
         fun copy(src: InputStream, dest: OutputStream, size: Long, progress: Progress) {
             if (size !in 0L..MAX_FILE) throw IOException("Limit transferu to 5 GB.")
-            val buffer = ByteArray(32_768)
+            val buffer = ByteArray(BUFFER_SIZE)
             var transferred = 0L
             while (transferred < size) {
                 val count = src.read(buffer, 0, minOf(size - transferred, buffer.size.toLong()).toInt())
                 if (count < 0) throw EOFException("Transfer przerwany.")
-                dest.write(buffer, 0, count)
-                transferred += count
+                if (count == 0) {
+                    val byte = src.read()
+                    if (byte < 0) throw EOFException("Transfer przerwany.")
+                    dest.write(byte)
+                    transferred++
+                } else {
+                    dest.write(buffer, 0, count)
+                    transferred += count
+                }
                 progress.update(transferred)
             }
             dest.flush()

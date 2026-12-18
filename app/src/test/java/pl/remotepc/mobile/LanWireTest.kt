@@ -11,6 +11,8 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class LanWireTest {
@@ -38,6 +40,16 @@ class LanWireTest {
             }
         } finally {
             worker.shutdownNow()
+        }
+    }
+
+    @Test
+    fun onlyNumericLocalIpv4AddressesAreAccepted() {
+        for (ip in listOf("127.0.0.1", "192.168.1.1", "100.64.0.1", "172.16.0.1")) {
+            assertNotNull(ip, LanWire.parseLocalAddress(ip))
+        }
+        for (ip in listOf("127.1", "localhost", "8.8.8.8", "100.128.0.1", "192.168.0.256", "::1", "192.168.1.1 ")) {
+            assertNull(ip, LanWire.parseLocalAddress(ip))
         }
     }
 

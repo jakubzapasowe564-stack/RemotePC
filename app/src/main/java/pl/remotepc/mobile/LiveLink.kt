@@ -30,6 +30,7 @@ internal class LiveLink(private val host: MainActivity) {
     private val wakeWorker = Executors.newSingleThreadScheduledExecutor()
     private val polling = AtomicBoolean()
     private val moving = AtomicBoolean()
+    private val refreshingTasks = AtomicBoolean()
     private val transfer = AtomicBoolean()
     private val pairing = AtomicBoolean()
     private val syncBusy = AtomicBoolean()
@@ -64,6 +65,7 @@ internal class LiveLink(private val host: MainActivity) {
         visible = yes
         timer.removeCallbacks(tick)
         if (yes && !closed) timer.post(tick)
+        else if (!closed) queue.execute { if (!visible) reset() }
     }
 
     fun close() {
@@ -233,11 +235,37 @@ internal class LiveLink(private val host: MainActivity) {
         }
     }
 
-    private fun command(request: JSONObject): JSONObject {
-        if (!paired()) throw IOException("Najpierw sparuj komputer.")
-        val connection = wire ?: LanWire(get("ip"), get("pin"), port(), 1800, 7000).also { wire = it }
+    private fun command(request: JSONObject, statusOnly: Boolean = false): JSONObject {
+        if (!paired() || closed) throw IOException("Najpierw sparuj komputer.")
+        val connection = wire ?: LanWire(get("ip"), get("pin"), port(),
+            if (statusOnly) 1000 else 1800, if (statusOnly) 2500 else 7000).also { wire = it }
+        connection.socket.soTimeout = if (statusOnly) 2500 else 7000
         connection.send(request.put("token", get("token")))
         return connection.reply()
+    }
+
+    // Only status is safe to retry automatically. Never replay a mouse click, upload or shutdown.
+    private fun refreshStatus(current: Int) {
+        val existing = wire != null
+        try {
+            applyStatus(command(`object`("op", "status"), true))
+            return
+        } catch (_: Exception) {
+            reset()
+        }
+        if (closed || current != generation || switching) return
+        if (existing) {
+            try {
+                applyStatus(command(`object`("op", "status"), true))
+                return
+            } catch (_: Exception) {
+                reset()
+            }
+        }
+        val peer = LanWire.discover("", get("pin"), get("ip"), port())
+        if (closed || current != generation || switching) return
+        prefs.edit().putString("ip", peer.ip).apply()
+        applyStatus(command(`object`("op", "status"), true))
     }
 
     private fun poll() {
@@ -250,16 +278,8 @@ internal class LiveLink(private val host: MainActivity) {
                 if (closed || switching || current != generation) return@execute
                 recoverPair(current)
                 if (!paired() || current != generation) return@execute
-                try {
-                    applyStatus(command(`object`("op", "status")))
-                } catch (_: Exception) {
-                    reset()
-                    val peer = LanWire.discover("", get("pin"), get("ip"), port())
-                    if (closed || current != generation) return@execute
-                    prefs.edit().putString("ip", peer.ip).apply()
-                    applyStatus(command(`object`("op", "status")))
-                }
-                if (current == generation) online = true
+                refreshStatus(current)
+                if (current == generation && !switching && !closed) online = true
             } catch (_: Exception) {
                 if (current == generation) online = false
                 reset()
@@ -280,11 +300,15 @@ internal class LiveLink(private val host: MainActivity) {
     private fun capabilities(result: JSONObject) {
         features = result.optInt("features")
         fileLimit = minOf(LanWire.MAX_FILE, result.optLong("limit", LEGACY_LIMIT))
-        prefs.edit().putInt("features", features).putLong("limit", fileLimit).apply()
+        if (prefs.getInt("features", -1) != features || prefs.getLong("limit", -1L) != fileLimit) {
+            prefs.edit().putInt("features", features).putLong("limit", fileLimit).apply()
+        }
         val target = result.optJSONObject("wake") ?: return
         val mac = target.optString("mac")
         val broadcast = target.optString("broadcast")
-        if (MAC_ADDRESS.matches(mac) && BROADCAST.matches(broadcast)) {
+        if (MAC_ADDRESS.matches(mac) && BROADCAST.matches(broadcast) &&
+            (get("wakeMac") != mac || get("wakeBroadcast") != broadcast)
+        ) {
             prefs.edit().putString("wakeMac", mac).putString("wakeBroadcast", broadcast).apply()
         }
     }
@@ -406,7 +430,9 @@ internal class LiveLink(private val host: MainActivity) {
             return
         }
         val motion = op == "move"
+        val taskRefresh = op == "tasks" || op == "apps"
         if (motion && !moving.compareAndSet(false, true)) return
+        if (taskRefresh && !refreshingTasks.compareAndSet(false, true)) return
         val current = generation
         queue.execute {
             try {
@@ -428,6 +454,7 @@ internal class LiveLink(private val host: MainActivity) {
                 }
             } finally {
                 if (motion) moving.set(false)
+                if (taskRefresh) refreshingTasks.set(false)
             }
         }
     }
