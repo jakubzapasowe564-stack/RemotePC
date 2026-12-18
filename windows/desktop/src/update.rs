@@ -73,7 +73,7 @@ pub fn check(state: &Path) -> Result<Option<Package>> {
             let assets = row["assets"].as_array()?;
             if !["RemotePC.exe", MANIFEST].iter().all(|asset| assets.iter().any(|entry| entry["name"].as_str() == Some(*asset))) { return None; }
             Some((version(name)?,name.to_owned(),tag.to_owned()))
-        }).max_by_key(|(v,_)| *v) else { return Ok(None); };
+        }).max_by_key(|(v,_,_)| *v) else { return Ok(None); };
     if next <= current { return Ok(None); }
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
     let path = temp.path().join(MANIFEST);
