@@ -65,14 +65,16 @@ pub fn check(state: &Path) -> Result<Option<Package>> {
     request(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"), &list, 4*1024*1024)?;
     let data: Value = serde_json::from_slice(&fs::read(list)?)?;
     let current = version(VERSION.trim()).context("Nieprawidłowa wersja programu.")?;
-    let Some((next, name)) = data.as_array().context("Nieprawidłowa odpowiedź GitHub.")?.iter()
+    let Some((next, name, tag)) = data.as_array().context("Nieprawidłowa odpowiedź GitHub.")?.iter()
         .filter(|row| row["draft"] == false && row["prerelease"] == false)
         .filter_map(|row| {
-            let name = row["tag_name"].as_str()?.strip_prefix("windows-v")?;
-            Some((version(name)?,name.to_owned()))
+            let tag = row["tag_name"].as_str()?;
+            let name = tag.strip_prefix("v").or_else(|| tag.strip_prefix("windows-v"))?;
+            let assets = row["assets"].as_array()?;
+            if !["RemotePC.exe", MANIFEST].iter().all(|asset| assets.iter().any(|entry| entry["name"].as_str() == Some(*asset))) { return None; }
+            Some((version(name)?,name.to_owned(),tag.to_owned()))
         }).max_by_key(|(v,_)| *v) else { return Ok(None); };
     if next <= current { return Ok(None); }
-    let tag = format!("windows-v{name}");
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
     let path = temp.path().join(MANIFEST);
     request(&format!("{base}/{MANIFEST}"), &path, 16*1024)?;

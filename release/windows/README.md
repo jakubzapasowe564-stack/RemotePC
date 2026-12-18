@@ -17,4 +17,4 @@ Okno można zamknąć do zasobnika, a instalator pozwala włączyć start po zal
 
 ## Wydawanie
 
-Windows ma niezależny tag `windows-vX.Y.Z`, plik `windows/version.txt` i manifest `remotepc-windows.json`. GitHub Actions publikuje instalator z gałęzi main po przejściu testów Windows i współdzielonego transportu Linux. Nie zmienia najnowszego wydania Android/Linux. Instalator nie jest podpisany Authenticode; aktualizacje weryfikują rozmiar, nagłówek PE i SHA-256, a użytkownik potwierdza instalację.
+Windows korzysta ze wspólnego tagu `vX.Y.Z`, pliku `windows/version.txt` i manifestu `remotepc-windows.json`. GitHub Actions buduje i testuje instalator; do wspólnego wydania dodaje się go razem z pakietami Androida i Linuksa. Instalator nie jest podpisany Authenticode; aktualizacje weryfikują rozmiar, nagłówek PE i SHA-256, a użytkownik potwierdza instalację.

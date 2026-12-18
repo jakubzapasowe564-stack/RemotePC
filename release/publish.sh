@@ -82,13 +82,15 @@ gh run download "$run" -R "$repo" -n "RemotePC-$tag-do-podpisania" -D "$work"
 gh run download "$run" -R "$repo" -n "RemotePC-$tag-Linux" -D "$work/release"
 unsigned="$work/app-release-unsigned.apk"
 signed="$work/release/RemotePC-$version.apk"
-gh release download "$previous_tag" -R "$repo" -p "RemotePC-${previous_tag#v}.apk" -D "$work"
+gh release download "$previous_tag" -R "$repo" -p remotepc-release.json -D "$work"
+previous_apk=$(python3 -c 'import json,re,sys; p=json.load(open(sys.argv[1]))["apk_path"]; assert re.fullmatch(r"RemotePC-\d+\.\d+\.\d+\.apk",p); print(p)' "$work/remotepc-release.json")
+gh release download "$previous_tag" -R "$repo" -p "$previous_apk" -D "$work"
 
 certificate_digest() {
     LC_ALL=C apksigner verify --print-certs "$1" |
         awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $NF}'
 }
-previous_digest=$(certificate_digest "$work/RemotePC-${previous_tag#v}.apk")
+previous_digest=$(certificate_digest "$work/$previous_apk")
 [[ "$previous_digest" =~ ^[[:xdigit:]]{64}$ ]] ||
     fail 'Nie udało się potwierdzić certyfikatu poprzedniego APK.'
 
@@ -162,7 +164,21 @@ manifest = {
 print("Potwierdzono APK, AppImage i manifest.")
 PY
 
-for name in "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage" remotepc-release.json; do
+# Fetch the verified Windows package from the separate CI build of the exact same commit.
+win_run=$(gh run list -R "$repo" --workflow windows.yml --branch main --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+[[ "$win_run" =~ ^[0-9]+$ ]] || fail 'Nie znaleziono kompilacji Windows tego wydania.'
+gh run watch "$win_run" -R "$repo" --exit-status
+gh run download "$win_run" -R "$repo" -n RemotePC-Windows -D "$work/release"
+python3 - "$work/release" "$tag" <<'PY'
+import hashlib, json, pathlib, sys
+root, tag = pathlib.Path(sys.argv[1]), sys.argv[2]
+manifest = json.loads((root / "remotepc-windows.json").read_text())
+exe = (root / "RemotePC.exe").read_bytes()
+assert manifest["tag"] == tag and manifest["version"] == tag[1:] and manifest["windows_path"] == "RemotePC.exe"
+assert exe.startswith(b"MZ") and len(exe) == manifest["size_bytes"] and hashlib.sha256(exe).hexdigest() == manifest["sha256"]
+PY
+
+for name in "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage" remotepc-release.json RemotePC.exe remotepc-windows.json; do
     if grep -Fxq -- "$name" <<< "$existing"; then
         if [[ ! -f "$work/existing/$name" ]]; then
             gh release download "$tag" -R "$repo" -p "$name" -D "$work/existing"
@@ -180,7 +196,7 @@ gh release edit "$tag" -R "$repo" --draft=false --latest
 [[ $(gh api "repos/$repo/releases/latest" --jq .tag_name) == "$tag" ]] ||
     fail "GitHub nie wskazuje $tag jako najnowszego wydania."
 # Check all three assets using the same anonymous URLs as the applications.
-for name in remotepc-release.json "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage"; do
+for name in remotepc-release.json "RemotePC-$version.apk" "RemotePC-$version-x86_64.AppImage" RemotePC.exe remotepc-windows.json; do
     curl --disable --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
         "https://github.com/$repo/releases/latest/download/$name" -o "$work/public-$name"
     cmp -s -- "$work/public-$name" "$work/release/$name" ||

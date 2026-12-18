@@ -4,6 +4,8 @@ on:
     branches: [main, windows-port]
     paths:
       - 'windows/**'
+      - 'app/build.gradle'
+      - 'release/version.txt'
       - 'linux/host/**'
       - 'linux/wire/**'
       - 'release/windows/**'
@@ -54,7 +56,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = Get-Item dist/RemotePC.exe
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          @{ tag = "windows-v$version"; version = $version; windows_path = "RemotePC.exe"; size_bytes = $exe.Length; sha256 = $hash } |
+          @{ tag = "v$version"; version = $version; windows_path = "RemotePC.exe"; size_bytes = $exe.Length; sha256 = $hash } |
             ConvertTo-Json | Set-Content -Encoding utf8NoBOM dist/remotepc-windows.json
       - name: Smoke test installed EXE
         shell: pwsh
@@ -105,24 +107,41 @@ jobs:
         with:
           name: RemotePC-Windows
           path: dist
-      - name: Publish verified Windows installer
+      - name: Przenieś istniejące wydanie 2.2.0 do wspólnego kanału
         shell: bash
         run: |
           set -euo pipefail
           version=$(tr -d '\r\n' < windows/version.txt)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="windows-v$version"
+          if [[ "$version" != 2.2.0 ]]; then
+            echo "Instalator gotowy do wspólnego wydania przez release/publish.sh."
+            exit 0
+          fi
+          old="windows-v$version"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Wspólne wydanie już istnieje."
+            exit 0
+          fi
+          [[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == v2.1.1 ]]
+          id=$(gh api "repos/$GH_REPO/releases/tags/$old" --jq .id)
           jq -e --arg tag "$tag" --arg v "$version" '.tag == $tag and .version == $v and .windows_path == "RemotePC.exe" and (.sha256 | test("^[0-9a-f]{64}$"))' dist/remotepc-windows.json >/dev/null
           [[ $(stat -c %s dist/RemotePC.exe) == "$(jq -r .size_bytes dist/remotepc-windows.json)" ]]
           printf '%s  %s\n' "$(jq -r .sha256 dist/remotepc-windows.json)" dist/RemotePC.exe | sha256sum --check
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Windows release already exists; refusing to overwrite versioned files."
-            exit 0
+          gh release download v2.1.1 --dir dist --pattern 'RemotePC-2.1.1.apk' --pattern 'RemotePC-2.1.1-x86_64.AppImage' --pattern remotepc-release.json
+          (
+            cd dist
+            echo 'ea1d83a2344df0f75e9431808b50c9d84920a20578701674b16a28699fac1b09  RemotePC-2.1.1.apk' | sha256sum --check
+            echo 'a55c89be01415218b2125c6d864ba8c10efa543a94027b8d6749da2992dbc698  RemotePC-2.1.1-x86_64.AppImage' | sha256sum --check
+            echo 'a5b0b393266457569ca1289cf70676cbe99647cbe6e1380c53fe447911178a5a  remotepc-release.json' | sha256sum --check
+          )
+          gh release upload "$old" dist/RemotePC-2.1.1.apk dist/RemotePC-2.1.1-x86_64.AppImage dist/remotepc-release.json --clobber
+          gh release upload "$old" dist/RemotePC.exe dist/remotepc-windows.json --clobber
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --latest=false \
-            --title "RemotePC $version — Windows" --notes-file release/windows/notes.md \
-            dist/RemotePC.exe dist/remotepc-windows.json
-          curl --disable --fail --location --retry 5 --proto '=https' --proto-redir '=https' \
-            "https://github.com/$GH_REPO/releases/download/$tag/RemotePC.exe" --output /tmp/RemotePC.exe
-          cmp dist/RemotePC.exe /tmp/RemotePC.exe
-          gh release view "$tag" --json url --jq .url
+          gh api "repos/$GH_REPO/releases/$id" --method PATCH --raw-field "tag_name=$tag" --raw-field "target_commitish=$GITHUB_SHA" --raw-field "name=RemotePC $version" --field "body=@release/notes/$tag.md" --raw-field make_latest=true --jq .html_url
+          [[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == "$tag" ]]
+          for name in RemotePC.exe remotepc-windows.json RemotePC-2.1.1.apk RemotePC-2.1.1-x86_64.AppImage remotepc-release.json; do
+            curl --disable --fail --silent --show-error --location --retry 5 --proto '=https' --proto-redir '=https' "https://github.com/$GH_REPO/releases/latest/download/$name" --output "/tmp/$name"
+            cmp "dist/$name" "/tmp/$name"
+          done

@@ -2,7 +2,7 @@
 
 Telefon z Androidem jako gładzik, klawiatura i menedżer plików dla komputera z Windows lub Linuksem. Urządzenia łączą się przez lokalną sieć IPv4 lub prywatny VPN, np. Tailscale.
 
-**[Pobierz RemotePC na Windows](https://github.com/jakubzapasowe564-stack/RemotePC/releases/download/windows-v2.2.0/RemotePC.exe)** · **[Android i Linux](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)**
+**[Pobierz RemotePC — Windows, Linux i Android](https://github.com/jakubzapasowe564-stack/RemotePC/releases/latest)**
 
 | Urządzenie | Wymagania | Plik z wydania |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Jeśli telefon nie wykrywa PC, wpisz ręcznie jego adres IPv4. Zezwól na port 4
 
 ## Aktualizacje
 
-Wybierz **Sprawdź aktualizację** w aplikacji na urządzeniu, które chcesz zaktualizować. Od 2.1.1 pakiety są pobierane z publicznych wydań GitHuba bez konta i tokenu. PC sprawdza sumę pakietu. Windows pobiera własne wydania i prosi o potwierdzenie uruchomienia instalatora. Na Androidzie potwierdź instalację podpisanego APK. Parowanie jest zachowywane.
+Wybierz **Sprawdź aktualizację** w aplikacji na urządzeniu, które chcesz zaktualizować. Od 2.1.1 pakiety są pobierane z publicznych wydań GitHuba bez konta i tokenu. PC sprawdza sumę pakietu. Windows wybiera najnowsze wspólne wydanie z instalatorem i prosi o potwierdzenie uruchomienia instalatora. Na Androidzie potwierdź instalację podpisanego APK. Parowanie jest zachowywane.
 
 <details>
 <summary>Fedora, uruchamianie bez FUSE i przejście z wersji 2.1.0</summary>

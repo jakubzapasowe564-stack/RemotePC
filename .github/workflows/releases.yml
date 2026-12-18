@@ -56,9 +56,12 @@ jobs:
           tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=${tag#v}
+          # 2.2.0 adds Windows only; retain real versions of the unchanged APK and AppImage.
+          platform_tag="$tag"
+          if [[ "$tag" == v2.2.0 ]]; then platform_tag=v2.1.1; version=2.1.1; fi
           gh release download "$tag" --pattern remotepc-release.json \
             --pattern "RemotePC-$version.apk" --pattern "RemotePC-$version-x86_64.AppImage"
-          jq -e --arg tag "$tag" --arg ver "$version" '
+          jq -e --arg tag "$platform_tag" --arg ver "$version" '
             .tag == $tag and .version_name == $ver and
             (.version_code | type == "number" and . > 0) and
             .apk_path == ("RemotePC-"+$ver+".apk") and .linux_path == ("RemotePC-"+$ver+"-x86_64.AppImage") and
@@ -77,6 +80,12 @@ jobs:
             printf '%s  %s\n' "$hash" "$file" | sha256sum --check
           done
           test "$(od -An -tx1 -j 8 -N 3 "RemotePC-$version-x86_64.AppImage" | tr -d ' \n')" = 414902
+          if [[ $(printf '%s\n' v2.2.0 "$tag" | sort -V | tail -1) == "$tag" ]]; then
+            gh release download "$tag" --pattern RemotePC.exe --pattern remotepc-windows.json
+            jq -e --arg tag "$tag" '.tag == $tag and .version == ($tag | ltrimstr("v")) and .windows_path == "RemotePC.exe" and (.sha256 | test("^[0-9a-f]{64}$"))' remotepc-windows.json >/dev/null
+            [[ $(stat -c %s RemotePC.exe) == "$(jq -r .size_bytes remotepc-windows.json)" ]]
+            printf '%s  %s\n' "$(jq -r .sha256 remotepc-windows.json)" RemotePC.exe | sha256sum --check
+          fi
       - name: Usuń wydania poza pięcioma najnowszymi
         shell: bash
         run: |
